@@ -2743,7 +2743,27 @@ def _cite_files(key):
             fs = [f for y, a, f in idx if y == yr and (a.startswith(au) or au.startswith(a))]
         if fs:
             return fs
+    # 성이 두 낱말인 저자를 답이 뒤 낱말만으로 적은 것: 'Alagan 2025' → 파일 'Tamil Alagan', 'Monaca 2022' → 'la Monaca' (2026-11-29 — 서재에 있는데 '?' 로 보였다)
+    for au in cands[:1]:
+        if len(au) >= 3:      # 'Dib 2022' → 'Militao Dib' 도 (같은 해에 성이 꼭 같거나 앞부분이 같은 것이 없을 때만 여기까지 온다)
+            fs = [f for y, a, f in idx if y == yr and len(a) > len(au) and a.endswith(au)]
+            if fs:
+                return fs
     return []
+
+
+def _cites_refresh(nt):
+    """옛 답의 '(저자 연도)' 가운데 서재와 못 맞춘 것(file 없음)을 지금의 규칙으로 다시 맞춘다 — 보낼 응답에만, 파일은 고치지 않는다"""
+    for t in (nt or {}).get("thread") or []:
+        cs = t.get("cites") if isinstance(t, dict) else None
+        if not isinstance(cs, dict):
+            continue
+        for k, v in cs.items():
+            if isinstance(v, dict) and not v.get("file"):
+                fs = _cite_files(k) or []
+                if fs:
+                    v["file"], v["star"] = fs[0], _is_star(fs[0])
+    return nt
 
 
 def _cite_file(key):
@@ -5315,7 +5335,7 @@ def handle_get(h, url):
         pick = [x[1] for x in _study_match(nt)] if nt else []
         return h._send(200, {"match": [{"score": x[0], "id": x[1], "title": x[2], "picked": x[1] in pick} for x in m], "min": _STUDY_MIN})
     if p == "/api/notes/get":
-        nt = _load(_q(url, "id"))
+        nt = _cites_refresh(_load(_q(url, "id")))
         w = ((nt or {}).get("intro") or {}).get("writing")
         if w and w.get("xid"):   # 문단 쓰기의 지금 단계(쓰기 → 대조 → 고쳐 쓰기)는 manuscript 가 메모리에 둔다 — 응답에만 얹는다
             st = ms._LIBX_STAGE.get(w["xid"]) or {}
