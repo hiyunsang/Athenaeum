@@ -1288,9 +1288,12 @@ def ask(nid, body):
             th.append(turn)
         nt["pending"] = time.time()
         nt.pop("error", None)
+        old_opts = dict(nt.get("opts") or {})
         nt["opts"] = {"effort": effort, "lib": bool(body.get("lib")), "study": _study_mode(body.get("study")), "ms": _ms_mode(body.get("ms")),
                       "read": _read_mode(body.get("read") if body.get("read") is not None else (nt.get("opts") or {}).get("read")),   # 논문 읽기: auto(물음마다 골라 읽는다 — 기본) · off
                       "world": _world_mode(body.get("world") if body.get("world") is not None else (nt.get("opts") or {}).get("world"))}   # 세상의 문헌: auto(청할 때만 — 기본) · on(연구가 될 만한지·선행연구 물음마다) — 안 보내면 지난 값(폰)
+        if (body.get("no_ms") if body.get("no_ms") is not None else (old_opts or {}).get("no_ms")):
+            nt["opts"]["no_ms"] = True   # 원고를 배경에서 뺀 노트는 물을 때마다 그대로 (2026-11-30 — 물을 때 opts 를 새로 써서 빠졌다)
         _save(nt)
     threading.Thread(target=_ask_job, args=(nid,), name="notes-ask", daemon=True).start()
     return {"ok": True, "note": nt}
