@@ -194,6 +194,8 @@
     .navix { padding: 5px 9px; }
   }
   .flash { animation: flashbg 1.6s ease-out; } @keyframes flashbg { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }   /* 숲 키로 왔을 때 (2026-11-29) */
+  .ftbox .fst { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; } .ftbox .fst .k2 { font-size: 12px; color: var(--text-3); margin-right: 4px; }   /* 주제 찾기의 출발점 (2026-11-29) */
+  .ftbox .fst button { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); cursor: pointer; } .ftbox .fst button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .ftbox { border: 1px solid var(--line); padding: 7px 10px 8px; margin: 6px 0 10px; } .ftbox .fth { font-size: 12.5px; margin-bottom: 5px; } .ftbox .fth .hint { display: inline; }   /* 논문의 틀에서 (2026-11-27) */
   .ftbox .ftr { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .ftbox select { flex: 1 1 180px; min-width: 0; max-width: 100%; font-size: 12.5px; } .ftbox input { flex: 0 1 130px; min-width: 90px; font-size: 12.5px; }
 </style>
@@ -242,7 +244,7 @@ const FOREST_IC = (() => {
   return "<svg viewBox='0 0 24 24' fill='currentColor' stroke='none' aria-hidden='true'><path opacity='.5' d='" + tree(8, 5.5, 16.5, 3.3) + tree(16.2, 6.5, 16.5, 3.1) + "'/><path d='" +
     tree(4, 9.5, 18.5, 3.3) + trunk(4, 18.5, 2.6) + tree(12, 3, 18.5, 4.3) + trunk(12, 18.5, 2.6) + tree(20, 10, 18.5, 3.3) + trunk(20, 18.5, 2.6) + "'/></svg>";
 })();
-const FOREST_STAGE = { layers: "한 단계 위의 층을 세우는 중", read: "읽을 논문을 고르는 중", write: "큰 물음을 쓰는 중", crit: "심사자가 물음을 따져 보는 중", check: "타 분야의 짜임·방법을 세상 문헌으로 확인하는 중" };
+const FOREST_STAGE = { layers: "한 단계 위의 층을 세우는 중", read: "읽을 논문을 고르는 중", write: "큰 물음을 쓰는 중", crit: "심사자가 물음을 따져 보는 중", framecard: "출발 논문의 틀 카드를 만드는 중(1~2분)", frame: "출발 논문을 인용한 서재 논문을 찾는 중", check: "타 분야의 짜임·방법을 세상 문헌으로 확인하는 중" };
 const CRIT_KO = { keep: "그대로 섬", fix: "고쳐서 섬", "new": "심사자가 세움" };
 const EFFORT = { xhigh: "Opus · 엑스트라 (2~5분)", fable: "Fable · 엑스트라 (가장 깊게 · 3~8분 · 한도가 따로)", max: "Opus · 최대 (10분 넘게 · 이번 물음만)", high: "Opus · 보통 (1~3분)", fast: "Sonnet · 빠름 (30초~1분)" };
 /* 구독 사용량 — 마지막 Claude 호출이 알려 준 값(창마다 쓴 비율). 서버의 /api/notes · /api/notes/get 이 같이 준다 (2026-11-26, 사용자: '사용량 리밋 얼마나 남아있는진 확인하며 쓰고 싶다') */
@@ -787,7 +789,7 @@ async function send(pickText, pick) {   /* pick = 답 끝의 선택지를 눌러
 // ---------- 오른쪽: 갈래 단추로 나눈 칸 (2026-10-26, 사용자: '기능 많은 건 좋은데 계속 스크롤링해야 한다 — 위에 누가 봐도 누르면 되는 단추를 나누고, 눌러서 바꾸는 걸로') ----------
 const CARD_TABS = [
   { id: "card", name: "카드", tip: "주제 카드 — 토의에서 정해진 것 아홉 칸 (연구 물음 · 가설 · 설계 · 예상 결과 · 위험 · 논문 · 연구 그룹 · 저널 · 다음 할 일)" },
-  { id: "framing", name: "틀", tip: "연구 주제는 여기서만: 큰 물음(숲) — 여러 논문에 걸친 현상 · 공유 전제 · 타 분야의 연구 짜임에서 출발하는 물음 · 작은 물음(나무) — 한 편의 논문으로 끝나는 연구 → 연구의 틀 — 같은 실험을 기전 · 측정법 · 재료 지침 · 모델 검증 가운데 무엇으로 세울 것인가" },
+  { id: "framing", name: "주제", tip: "연구 주제는 여기서만: 출발점(분야 전체 · 논문 한 편 · 우리 연구)을 고르고 「주제 찾기」 — 틈 메우기가 아니라 틀을 깨는 물음 2~4개, 물음마다 틀릴 수 있는 예측 · 첫 논문 · 심사자의 의견" },
   { id: "plan", name: "설계서", tip: "실험 설계서 열 칸 · 유사 연구의 설계(서재 주석에서)" },
   { id: "review", name: "반론", tip: "심사위원 셋(실험 · 이론 · 저널)의 반론" },
   { id: "intro", name: "서론", tip: "서론 구조 — 문단마다 역할 · 요지 · 할 말 · 받칠 논문, 심사위원의 비평, 문단 쓰기" },
@@ -804,8 +806,8 @@ function tabBadge(id) {   /* 단추의 작은 표시: … 만드는 중 · ! 오
   if (pend) { txt = "…"; cls = "run"; }
   else if (err) { txt = "!"; cls = "err"; }
   else if (id === "card") { if (n.card || (n.digest && n.digest.text)) txt = "●"; }
-  else if (id === "framing") { const f = n.framing, q = n.forest, tr = n.trees, ps = [q && q.pick, tr && tr.pick, f && f.pick].filter(Boolean); if (ps.length) { txt = ps.join("·"); cls = "n"; } else if (f || q || tr) txt = "●"; }
-  else if (id === "plan") { if (n.plan) txt = "●"; }
+  else if (id === "framing") { const q = n.forest, tr = n.trees, ps = [q && q.pick, tr && tr.pick].filter(Boolean); if (ps.length) { txt = ps.join("·"); cls = "n"; } else if (q || tr) txt = "●"; }
+  else if (id === "plan") { const f = n.framing; if (f && f.pick) { txt = f.pick; cls = "n"; } else if (n.plan) txt = "●"; }
   else if (id === "review") { const open = (n.objections || []).filter(o => o.status === "open").length; if (open) { txt = String(open); cls = "n"; } else if ((n.objections || []).length) txt = "●"; }
   else if (id === "intro") { const it = n.intro; if (it) { const nd = (it.paras || []).filter(p => p.draft && p.draft.text).length; if (nd) { txt = nd + "/" + (it.paras || []).length; cls = "n"; } else txt = "●"; } }
   else if (id === "check") {
@@ -867,8 +869,8 @@ function renderCard() {
   const answered = (cur.thread || []).some(m => m.role === "claude");
   let h = "";
   if (cardTab === "card") h = cardHtml(answered);
-  else if (cardTab === "framing") h = forestHtml() + treesHtml() + framingHtml();
-  else if (cardTab === "plan") h = planHtml(answered);
+  else if (cardTab === "framing") h = forestHtml() + (cur.trees ? treesHtml() : "");
+  else if (cardTab === "plan") h = framingHtml() + planHtml(answered);
   else if (cardTab === "review") h = objHtml(answered);
   else if (cardTab === "intro") h = introHtml(answered);
   else if (cardTab === "check") h = matrixHtml() + argmapHtml() + gapcheckHtml();
@@ -889,7 +891,8 @@ function renderCard() {
   /* 설계서 · 반론 · 원고 초안 (2026-10-19) */
   const jobBtn = (id, kind) => { const b = $(id); if (b) b.onclick = () => startJob(kind, b); };
   jobBtn("matrixGo", "matrix"); jobBtn("argmapGo", "argmap"); jobBtn("gapcheckGo", "gapcheck"); jobBtn("framingGo", "framing"); jobBtn("forestGo", "forest"); jobBtn("treesGo", "trees");
-  const ftg = $("ftGo"); if (ftg) ftg.onclick = sendFrame;
+  $("cardp").querySelectorAll("[data-fst]").forEach(b => b.onclick = () => { fStart[cur.id] = b.dataset.fst; lsSet("notes_fstart", b.dataset.fst); renderCard(); });
+  const fts = $("ftSel"); if (fts) fts.onchange = () => { const x = ((frameCand[cur.id] || {}).items || [])[+fts.value]; fFile[cur.id] = x ? x.file : ""; };
   const ftf = $("ftFind"); if (ftf) ftf.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); frameFind = ftf.value.trim(); frameLoad(frameFind); } };
   const qpick = async qid => { const r = await api("/api/notes", { op: "forest_pick", id: cur.id, qid }); if (r.error) { alert(r.error); return; } cur.forest = r.note.forest; renderCard(); renderListSoon(); };   /* 큰 물음 고르기 (2026-10-28) */
   el.querySelectorAll("[data-qpick]").forEach(r => r.onchange = () => { if (r.checked) qpick(r.dataset.qpick); });
@@ -1012,7 +1015,11 @@ async function startJob(kind, btn) {
   const body = { op: kind, id: cur.id, effort: (e => (e === "fast" || e === "fable") ? e : "xhigh")(lsGet("notes_effort", "xhigh")) };   /* 큰 물음·설계서 같은 배경 작업도 고른 모델로 — Fable 을 골랐으면 Fable */
   if (kind === "intro") { const q = $("introReq"); body.req = q ? q.value : ""; }
   if (kind === "framing") { const q = $("frReq"); body.req = q ? q.value : ""; }
-  if (kind === "forest") { const q = $("fqReq"); body.req = q ? q.value : ""; }
+  if (kind === "forest") {
+    const q = $("fqReq"); body.req = q ? q.value : "";
+    body.start = fStart[cur.id] || lsGet("notes_fstart", "field");
+    if (body.start === "paper") { body.start_file = fFile[cur.id] || ""; if (!body.start_file) { alert("출발 논문을 고르세요 — 목록에 없으면 「서재에서 찾기」"); if (btn) btn.disabled = false; return; } }
+  }
   if (kind === "trees") { const q = $("trReq"); body.req = q ? q.value : ""; }
   const r = await api("/api/notes", body);
   if (r.error) { alert(r.error); if (btn) btn.disabled = false; return; }
@@ -1111,8 +1118,8 @@ const FR_KIND = { mechanism: "기전", method: "측정·관찰법", material: "�
 const FT_KIND = { extend: "변수·조건 확장", method: "새 측정·기법", resolve: "엇갈린 결과 가르기", model: "모델 검증", transfer: "다른 재료·공정에서 옮김" };
 const TAB_HELP = {   /* 갈래마다 '어떻게 쓰나' (2026-10-29) — 단추의 툴팁은 작고 늦게 떠서 따로 */
   card: "「정한 것」 에 토의 중에 정한 방향이나 바로잡은 말을 한 줄씩 적어 두면 다음 물음부터 같이 보내집니다. 토의가 한 번 오간 뒤 「대화에서 정리」 를 누르면 토의에서 정해진 것이 아홉 칸으로 정리됩니다(Opus 1분). 칸은 눌러 고치고 바로 저장됩니다. 쓰는 차례: 카드 → 틀(큰 물음·작은 물음 → 연구의 틀) → 설계서 → 반론 → 점검 → 서론 → 이어서(원고).",
-  framing: "연구 주제는 여기서만 뽑습니다(토의 답에서는 내지 않습니다). ① 큰 물음(숲) 찾기 — 여러 논문에 걸친 현상·분야가 공유하는 전제·다른 분야의 연구 짜임에서 출발하는 물음, Opus 5~8분 ② 작은 물음(나무) 찾기 — 한 편의 논문으로 끝나는 연구(변수 확장·새 측정·엇갈린 결과 가르기·모델 검증), 2~4분 ③ 마음에 드는 것을 골라 두면 틀·설계서·서론·토의가 그 아래에서 섭니다 — 둘 다 골라도 됩니다(큰 물음은 방향, 작은 물음은 첫 논문) ④ 틀 후보 뽑기 — 같은 실험을 기전·측정법·재료 지침·모델 검증 가운데 무엇으로 세울지.",
-  plan: "「설계서 만들기」 가 토의·카드·고른 물음과 틀·답한 반론·유사 연구의 설계(서재 주석)를 모아 열 칸을 채웁니다(Opus 3~8분). 정해지지 않은 칸은 '제안:' 으로 옵니다. 칸은 눌러 고치면 바로 저장되고 다음에 다시 만들 때 바탕이 됩니다. 「유사 연구의 설계」 는 토큰 없이 서재 주석에서 바로 가져옵니다.",
+  framing: "연구 주제는 여기서만 뽑습니다(토의 답에서는 내지 않습니다). ① 출발점을 고릅니다 — 분야 전체(이 주제 둘레와 한 단계 위의 논문들이 함께 깐 전제 · 걸친 현상 · 다른 분야의 짜임) · 논문 한 편(그 논문이 깔고 있던 틀) · 우리 연구(우리 실험이 물려받은 틀) ② 「주제 찾기」 — 논문을 골라 읽고 물음 2~4개를 쓴 뒤 심사자가 하나씩 따져 고치거나 버립니다(Opus 10~15분) ③ 마음에 드는 물음을 골라 두면 설계서·서론·토의가 그 아래에서 섭니다. 물음마다 「첫 논문」 이 그 물음으로 쓰는 한 편입니다.",
+  plan: "맨 위 「내세우는 방식」 은 고른 주제를 기전 연구 · 측정법 연구 · 재료 지침 · 모델 검증 가운데 무엇으로 내세울지 후보를 뽑습니다(골라 두면 설계서가 그 방식으로 섭니다). 「설계서 만들기」 가 토의·카드·고른 물음과 방식·답한 반론·유사 연구의 설계(서재 주석)를 모아 열 칸을 채웁니다(Opus 3~8분). 정해지지 않은 칸은 '제안:' 으로 옵니다. 칸은 눌러 고치면 바로 저장되고 다음에 다시 만들 때 바탕이 됩니다. 「유사 연구의 설계」 는 토큰 없이 서재 주석에서 바로 가져옵니다.",
   review: "심사위원 셋(실험·이론·저널)이 설계서(없으면 토의)를 공격합니다(Opus 3~5분). 반론마다 「대화로 답하기」 로 답하거나 「답함」·「보류」 로 접습니다. 답한 반론은 다음 설계서·서론 구조에 들어갑니다.",
   intro: "「서론 구조 뽑기」 가 문단마다 역할·요지·할 말·받칠 논문을 세우고 심사위원이 비평합니다(Opus 4~6분). 그 뒤 약속↔답 지도와 공백 검증이 저절로 돌아 「점검」 에 들어갑니다. 문단마다 「이 문단 쓰기」 가 원고의 문단 쓰기와 같은 길(서재에서 뽑기 → Stylus → 근거 대조)로 영어 문단을 씁니다(4~8분).",
   check: "가설×관찰×예측 표(식별력 — 못 가르는 가설 쌍을 프로그램이 찾음, Opus 4~5분) · 약속↔답 지도(서론의 약속이 예상 결과·주장으로 답해지는가) · 공백 검증(서론의 공백을 세상의 문헌으로 — 이미 한 사람이 있나). 경고 수가 단추에 보입니다.",
@@ -1126,9 +1133,9 @@ function helpHtml() {
 }
 function treesHtml() {   /* 작은 물음 — 나무: 한 편의 논문으로 끝나는 연구, 큰 물음 아래 · 틀 앞에서 고른다 (2026-10-29, 사용자: '틀 부분에 큰 물음 숲과 작은 물음 나무 이렇게 나눠 놔 — 연구 주제는 그걸로만 뽑게') */
   const q = cur.trees, pend = cur.trees_pending, answered = (cur.thread || []).some(m => m.role === "claude");
-  let h = "<div class='sec secline'>작은 물음 — 나무" + (q && q.pick ? "<span class='n' style='background:var(--green)'>" + esc(q.pick) + "</span>" : "") + "<span class='r'>" +
+  let h = "<div class='sec secline'>작은 물음 — 나무 (전에 만든 것)" + (q && q.pick ? "<span class='n' style='background:var(--green)'>" + esc(q.pick) + "</span>" : "") + "<span class='r'>" +
     (pend ? "<span style='color:var(--accent)'>찾는 중…</span> <button class='act' data-cancel='trees'>취소</button>"
-      : "<button class='act' id='treesGo'" + (answered ? "" : " disabled title='먼저 한 번은 토의해야 합니다'") + " title='한 편의 논문으로 끝나는 연구 2~5개 — 변수·조건 확장 · 새 측정·기법 · 엇갈린 결과 가르기 · 모델 검증 · 다른 재료·공정에서 옮김. 유사 연구의 설계(어디서 멈췄나)·관련 공부 장의 엇갈림·공백 검증이 재료. 큰 물음이 있으면 그 첫 걸음이 되는 것에 표시 — Opus 2~4분'>" + (q ? "작은 물음 다시 찾기" : "작은 물음 찾기") + "</button>") + "</span></div>";
+      : "<span class='hint' style='display:inline'>전에 만든 것 — 이제 주제 찾기의 물음마다 「첫 논문」 이 그 자리</span>") + "</span></div>";
   if (cur.trees_error) h += "<div class='warnbox'>" + esc(cur.trees_error) + "</div>";
   if (q) {
     h += "<div class='cm'>" + fmtDate(q.t) + " · " + esc(q.model || "Claude") + (q.sec ? " · " + fmtDur(q.sec) : "") + " · 물음 " + q.items.length + (q.pick ? " · 고른 물음 " + esc(q.pick) + " <button class='act' id='tUnpick'>선택 풀기</button>" : " · 아직 고르지 않음(추천 " + esc(q.recommend || "") + ")") + "</div>";
@@ -1154,19 +1161,24 @@ function treesHtml() {   /* 작은 물음 — 나무: 한 편의 논문으로 �
   return h;
 }
 const FQ_KIND = { phenomenon: "현상", assumption: "전제", import: "타 분야의 짜임·방법" }, EXISTS_KO = { yes: "그렇게 서 있음", partly: "일부만 확인", no: "확인 안 됨" }, ALREADY_KO = { none: "없음", partial: "일부", done: "있음" };
-/* 숲의 두 번째 출발점 — 논문 하나의 틀에서 (2026-11-27, 사용자: '숲이랑 틀 벗어나기가 사실 비슷한 거 아닌가'). 큰 물음은 분야에서 출발하고, 이것은 논문 한 편이 깔고 있던 틀(시편·기하·관찰 창·가정)에서
-   출발한다. 고르면 그 논문을 출발점으로 묻고 답이 토의에 붙는다 — 그 논문을 인용한 서재 논문이 이미 한 도약도 같이 본다. 틀 카드가 없는 논문은 그 자리에서 만든다(Opus 한 번, 1~2분) */
-let frameCand = {}, frameFind = "";
-function frameStartHtml(answered) {
-  const c = frameCand[cur.id];
-  if (!c) { frameLoad(); }
-  const items = (c && c.items) || [];
-  return "<div class='ftbox'><div class='fth'><b>논문의 틀에서</b> <span class='hint'>논문 하나가 깔고 있던 틀(시편 · 실험의 기하 · 관찰 창 · 해석의 가정)을 깨는 다음 연구 — 답은 토의에 붙습니다</span></div>" +
-    "<div class='ftr'><select id='ftSel' title='출발 논문 — 이 토의가 읽거나 든 논문, 또는 아래에서 찾은 논문'>" +
-    "<option value=''>우리 연구(카드 · 정리 · 원고)의 틀</option>" + items.map((x, i) => "<option value='" + i + "'>" + esc(x.short) + (x.card ? " ✓" : "") + " — " + esc(x.head.slice(0, 70)) + "</option>").join("") + "</select>" +
-    "<input id='ftFind' type='search' placeholder='서재에서 찾기' value='" + esc(frameFind) + "' title='저자 · 제목 낱말 — Enter'>" +
-    "<button class='act' id='ftGo'" + (answered && !cur.pending ? "" : " disabled title='" + (cur.pending ? "답을 기다리는 중입니다" : "먼저 한 번은 토의해야 합니다") + "'") + ">틀 벗어나 보기</button></div>" +
-    "<div class='hint'>✓ = 틀 카드 있음. 카드가 없는 논문은 고르면 만들고 답합니다(1~2분 더).</div></div>";
+/* 주제 찾기의 출발점 (2026-11-29, 사용자: '숲을 누르면 논문 틀을 벗어나는 것도 맞는 것 같은데, 기능 중복 아닌가' → 하나로 합침). 분야 전체 · 논문 한 편 · 우리 연구 가운데 하나를 고르면
+   「주제 찾기」 가 같은 꼴의 후보 카드(큰 물음)를 낸다 — 논문 한 편이면 그 논문의 틀 카드와 그 논문을 인용한 서재 논문을 재료로(카드가 없으면 그 자리에서 만든다, 1~2분 더). 예전의 「틀 벗어나 보기」 는 답이 토의에 붙고 심사를 거치지 않았다 */
+let frameCand = {}, frameFind = "", fStart = {}, fFile = {};
+const FST = [["field", "분야 전체", "이 주제 둘레와 한 단계 위의 논문들에서 — 여러 논문에 걸친 현상 · 분야가 함께 깐 전제 · 다른 분야의 연구 짜임"],
+  ["paper", "논문 한 편", "그 논문이 깔고 있던 틀(시편 · 실험의 기하 · 관찰 창 · 고정한 변수 · 해석의 가정)에서 — 그 논문을 인용한 서재 논문이 이미 한 도약도 같이 봅니다"],
+  ["own", "우리 연구", "우리 실험(카드 · 정리 · 정한 것 · 설계서)이 물려받은 틀에서"]];
+function startPickHtml() {
+  const st = fStart[cur.id] || lsGet("notes_fstart", "field"), d = FST.find(x => x[0] === st) || FST[0];
+  let h = "<div class='ftbox'><div class='fst'><span class='k2'>출발점</span>" + FST.map(x => "<button class='" + (x[0] === d[0] ? "on" : "") + "' data-fst='" + x[0] + "'>" + x[1] + "</button>").join("") + "</div><div class='hint'>" + esc(d[2]) + "</div>";
+  if (d[0] === "paper") {
+    const c = frameCand[cur.id];
+    if (!c) frameLoad();
+    const items = (c && c.items) || [];
+    if (items.length && !items.some(x => x.file === fFile[cur.id])) fFile[cur.id] = items[0].file;
+    h += "<div class='ftr'><select id='ftSel' title='출발 논문 — 이 토의가 읽거나 든 논문, 또는 오른쪽에서 찾은 논문'>" + (items.length ? items.map((x, i) => "<option value='" + i + "'" + (x.file === fFile[cur.id] ? " selected" : "") + ">" + esc(x.short) + (x.card ? " ✓" : "") + " — " + esc(x.head.slice(0, 70)) + "</option>").join("") : "<option value=''>" + (c ? "후보가 없습니다 — 오른쪽에서 찾으세요" : "불러오는 중…") + "</option>") + "</select>" +
+      "<input id='ftFind' type='search' placeholder='서재에서 찾기' value='" + esc(frameFind) + "' title='저자 · 제목 낱말 — Enter'></div><div class='hint'>✓ = 틀 카드 있음. 카드가 없는 논문은 만들고 찾습니다(1~2분 더).</div>";
+  }
+  return h + "</div>";
 }
 async function frameLoad(q) {
   const id = cur.id;
@@ -1185,24 +1197,16 @@ function forestKey() {
     if (q) q.focus({ preventScroll: true });
   }, 60);
 }
-async function sendFrame() {
-  const sel = $("ftSel"), x = sel && sel.value !== "" ? ((frameCand[cur.id] || {}).items || [])[+sel.value] : null;
-  const eff = ($("askEff") || {}).value || lsGet("notes_effort", "xhigh"), rsel = ($("askRead") || {}).value || lsGet("notes_read", "auto"), study = ($("askStudy") || {}).value || "auto", msv = ($("askMs") || {}).value || "none", world = ($("askWorld") || {}).value || "auto";
-  const b = $("ftGo"); if (b) b.disabled = true;
-  let r; try { r = await api("/api/notes", { op: "ask", id: cur.id, question: (x ? x.short : "우리 연구") + "의 틀 벗어나 보기", frame_file: x ? x.file : undefined, effort: eff, lib: rsel === "deep", study, ms: msv === "none" ? "" : msv, world, read: rsel === "off" ? "off" : "auto" }); } catch (e) { r = { error: "서버 연결 실패" }; }
-  if (r.error) { alert(r.error); if (b) b.disabled = false; return; }
-  cur = r.note; renderThread(); renderAsk(); renderListSoon(); schedulePoll(); showTalk();
-  const w = $("thwrap"); if (w) w.scrollTop = w.scrollHeight;
-}
 function forestHtml() {   /* 큰 물음 — 숲을 보는 출발점, 틀 앞에서 고른다 (2026-10-28, 사용자: '네가 내는 주제는 남이 한 것 틈에서 찾는 나무 연구 — 숲을 보고 타 분야 구조를 가져오는 것을 반영할 수 없나') */
   const q = cur.forest, pend = cur.forest_pending, answered = (cur.thread || []).some(m => m.role === "claude");
-  let h = "<div class='sec secline' id='forestSec'>큰 물음 — 숲" + (q && q.pick ? "<span class='n' style='background:var(--green)'>" + esc(q.pick) + "</span>" : "") + "<span class='r'>" +
+  let h = "<div class='sec secline' id='forestSec'>주제 찾기 — 숲" + (q && q.pick ? "<span class='n' style='background:var(--green)'>" + esc(q.pick) + "</span>" : "") + "<span class='r'>" +
     (pend ? "<span style='color:var(--accent)'>" + (FOREST_STAGE[cur.forest_stage] || "찾는 중") + "…" + "</span> <button class='act' data-cancel='forest'>취소</button>"
-      : "<button class='act' id='forestGo'" + (answered ? "" : " disabled title='먼저 한 번은 토의해야 합니다'") + " title='틈 메우기가 아닌 물음 — 여러 논문에 걸친 현상 · 분야가 공유하는 전제 · 다른 분야의 연구 짜임·방법(대응표)에서 출발하는 물음 2~4개 — 주제가 속한 한 단계 위의 층으로 재료를 넓혀 재료 없이도 서는 물음을 하나 이상. 물음마다 틀릴 수 있는 예측 하나, 다시 정리되는 기존 결과, 왜 아직 안 됐나, 우리 연구실로 되는가, 받을 논문(서재 밖). 쓰기 전에 논문 여섯 편쯤을 골라 읽고, 쓴 뒤에는 심사자가 물음마다 따져 고치거나 버립니다. 타 분야의 짜임은 세상 문헌(OpenAlex)으로 확인합니다 — Opus 10~15분'>" + (q ? "큰 물음 다시 찾기" : "큰 물음 찾기") + "</button>") + "</span></div>";
+      : "<button class='act' id='forestGo'" + (answered ? "" : " disabled title='먼저 한 번은 토의해야 합니다'") + " title='고른 출발점에서 틈 메우기가 아닌 물음 2~4개 — 물음마다 틀릴 수 있는 예측, 첫 논문 한 편, 이미 된 것, 우리 연구실로 되는가, 받을 논문. 쓰기 전에 논문을 골라 읽고, 쓴 뒤에는 심사자가 물음마다 따져 고치거나 버립니다 — Opus 10~15분'>" + (q ? "다시 찾기" : "주제 찾기") + "</button>") + "</span></div>";
   if (cur.forest_error) h += "<div class='warnbox'>" + esc(cur.forest_error) + "</div>";
-  h += frameStartHtml(answered);
+  if (!pend) h += startPickHtml();
   if (q) {
-    const m = q.material || {};
+    const m = q.material || {}, sq = q.start || { kind: "field" };
+    h += "<div class='cm'>출발점: " + (sq.kind === "paper" ? "논문 「" + esc(sq.short || "") + "」" + (sq.followers ? " · 그 논문을 인용한 서재 논문 " + sq.followers + "편" : "") : sq.kind === "own" ? "우리 연구" : "분야 전체") + "</div>";
     h += "<div class='cm'>" + fmtDate(q.t) + " · " + esc(q.model || "Claude") + (q.sec ? " · " + fmtDur(q.sec) : "") + " · 물음 " + q.items.length + (m.near ? " · 둘레 논문 " + m.near + "편" : "") + (m.tagged ? " · 서재 갈래 " + m.tagged + "편(숲 " + (m.forest || 0) + ")" : " · <span style='color:var(--amber)'>서재 갈래 없음 — 학습 창의 「연구 갈래 붙이기」</span>") + (q.pick ? " · 고른 물음 " + esc(q.pick) + " <button class='act' id='qUnpick'>선택 풀기</button>" : " · 아직 고르지 않음(추천 " + esc(q.recommend || "") + ")") + "</div>";
     if ((q.layers || []).length) h += "<div class='cm'>한 단계 위: " + q.layers.map(l => esc(l.name)).join(" → ") + (m.wide ? " · 위층 논문 " + m.wide + "편" : " · <span style='color:var(--amber)'>위층 논문 0편</span>") + "</div>";
     if ((m.read || []).length) h += "<div class='cm'>읽고 씀: " + m.read.map(r => esc(r.short || r.file || "")).join(" · ") + "</div>";
@@ -1249,9 +1253,9 @@ function forestHtml() {   /* 큰 물음 — 숲을 보는 출발점, 틀 앞에�
 }
 function framingHtml() {   /* 연구의 틀 — 같은 실험을 무엇으로 세울 것인가, 설계서 앞에서 고른다 (2026-10-26) */
   const f = cur.framing, pend = cur.framing_pending, answered = (cur.thread || []).some(m => m.role === "claude");
-  let h = "<div class='sec secline'>연구의 틀" + (f && f.pick ? "<span class='n' style='background:var(--green)'>" + esc(f.pick) + "</span>" : "") + "<span class='r'>" +
+  let h = "<div class='sec secline'>내세우는 방식" + (f && f.pick ? "<span class='n' style='background:var(--green)'>" + esc(f.pick) + "</span>" : "") + "<span class='r'>" +
     (pend ? "<span style='color:var(--accent)'>세우는 중…</span> <button class='act' data-cancel='framing'>취소</button>"
-      : "<button class='act' id='framingGo'" + (answered ? "" : " disabled title='먼저 한 번은 토의해야 합니다'") + " title='같은 실험을 기전·측정법·재료 지침·모델 검증 가운데 무엇으로 세울지 — 틀마다 물음·주장·공백·가장 가까운 연구·다른 점·설계가 더 갖출 것·저널·약점. 하나를 고르면 설계서·서론 구조·반론·식별력 표가 그 틀을 따릅니다 — Opus 2~4분'>" + (f ? "틀 다시 뽑기" : "틀 후보 뽑기") + "</button>") + "</span></div>";
+      : "<button class='act' id='framingGo'" + (answered ? "" : " disabled title='먼저 한 번은 토의해야 합니다'") + " title='같은 실험을 기전·측정법·재료 지침·모델 검증 가운데 무엇으로 세울지 — 틀마다 물음·주장·공백·가장 가까운 연구·다른 점·설계가 더 갖출 것·저널·약점. 하나를 고르면 설계서·서론 구조·반론·식별력 표가 그 틀을 따릅니다 — Opus 2~4분'>" + (f ? "다시 뽑기" : "방식 후보 뽑기") + "</button>") + "</span></div>";
   if (cur.framing_error) h += "<div class='warnbox'>" + esc(cur.framing_error) + "</div>";
   if (f) {
     h += "<div class='cm'>" + fmtDate(f.t) + " · " + esc(f.model || "Claude") + (f.sec ? " · " + fmtDur(f.sec) : "") + " · 후보 " + f.items.length + (f.pick ? " · 고른 틀 " + esc(f.pick) + " <button class='act' id='frUnpick'>선택 풀기</button>" : " · 아직 고르지 않음(추천 " + esc(f.recommend || "") + ")") + "</div>";
