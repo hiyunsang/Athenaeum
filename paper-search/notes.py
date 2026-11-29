@@ -3356,7 +3356,7 @@ def _forest_critique(nid, model, eff):
             if not (isinstance(d.get("questions"), list) and d["questions"]):
                 raise RuntimeError("no questions")
             _FOREST_MAT[nid] = old.get("material")
-            _apply_forest(nt, d, res or {}, t0)
+            _apply_forest(nt, d, res or {}, t0, keep_hist=False)
             new = nt["forest"]
             for x in new["items"]:
                 c = crit.get(x["id"]) or ({"verdict": "new", "weak": "", "fixed": ""} if x["id"] not in old_by else {"verdict": "keep", "weak": "", "fixed": ""})
@@ -4008,7 +4008,7 @@ def _forest_prompt(nt):
     return out
 
 
-def _apply_forest(nt, d, res, t0):
+def _apply_forest(nt, d, res, t0, keep_hist=True):
     S = lambda v, n=500: re.sub(r"\s+", " ", str(v or "")).strip()[:n]
     cites_of = lambda v, n: [{"key": S(c, 60), "file": _cite_file(S(c, 60))} for c in (v if isinstance(v, list) else [])[:n] if S(c)]
     items, seen = [], set()
@@ -4055,7 +4055,7 @@ def _apply_forest(nt, d, res, t0):
         rec = items[0]["id"]
     old = nt.get("forest") or {}
     pick = old.get("pick") if old.get("pick") in ids else ""
-    if old.get("items"):   # 앞 묶음은 '전에 찾은 주제' 로 남긴다 — 출발점을 바꿔 여러 번 찾을 수 있게 (2026-11-29)
+    if old.get("items") and keep_hist:   # 앞 묶음은 '전에 찾은 주제' 로 남긴다 — 출발점을 바꿔 여러 번 찾을 수 있게 (2026-11-29). 심사가 고친 것을 끼울 때는 남기지 않는다(같은 묶음이 두 번 보였다, 11-30)
         nt["forest_hist"] = ([{k: old.get(k) for k in ("items", "recommend", "why", "start", "t", "model", "pick", "layers", "killed", "dropped", "material", "sec", "crit_t")}] + list(nt.get("forest_hist") or []))[:12]
     matst = _FOREST_MAT.pop(nt.get("id"), None)
     nt["forest"] = {"items": items, "recommend": rec, "why": S(d.get("why"), 800), "dropped": [S(x, 200) for x in (d.get("dropped") if isinstance(d.get("dropped"), list) else [])[:5] if S(x)],
