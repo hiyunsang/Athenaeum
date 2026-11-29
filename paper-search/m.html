@@ -1663,6 +1663,8 @@ async function viewForest(id, my) {
     } else if (!pend) {
       h += "<p style='color:var(--text-2);font-size:15px;line-height:1.7'>남이 한 연구의 빈칸을 메우는 주제가 아니라, 여러 논문에 걸친 현상 · 분야가 함께 깔고 있는 전제 · 다른 분야의 연구 짜임에서 출발하는 물음을 둘에서 넷 찾습니다. 지금까지의 토의와 서재를 재료로 쓰고, 논문을 골라 읽은 뒤 쓰며, 쓴 물음은 심사자가 한 번 따져 고치거나 버립니다.</p>";
     }
+    const hist = nt.forest_hist || [];
+    if (hist.length) h += "<details style='margin:12px 0'><summary style='font-size:14px;color:var(--accent);padding:6px 0'>전에 찾은 주제 " + hist.length + "묶음</summary>" + hist.map((g, i) => "<div class='fqm' style='border-top:1px solid var(--line);padding-top:8px'><b>" + ago(g.t) + " · " + esc(!g.start || g.start.kind === 'field' ? '분야 전체' : g.start.kind === 'own' ? '우리 연구' : '논문 「' + (g.start.short || '') + '」') + "</b>" + (g.items || []).map(x => "<div style='margin-top:4px'>" + esc(x.id) + " " + esc(x.name || "") + "</div>").join("") + "<button class='pill' data-fhs='" + i + "' style='margin-top:6px'>이 묶음으로 바꾸기</button></div>").join("") + "</details>";
     if (!pend) h += startHtml() + "<textarea class='fqreq' id='freq' placeholder='요청(선택) — 예: 전제를 흔드는 물음 위주로 / In-SEM 이 아니어도 되는 물음'>" + esc(req) + "</textarea>" +
       "<button class='pill pri big' id='fgo'" + (answered ? "" : " disabled") + ">" + IC_FOREST_BTN + (q ? "다시 찾기" : "주제 찾기") + "</button>" +
       "<div class='fqm' style='text-align:center'>" + (answered ? "Opus 로 10~15분 · 토큰을 꽤 씁니다(수십만)" : "먼저 이 노트에서 한 번은 묻고 답을 받아야 합니다") + "</div>";
@@ -1676,6 +1678,11 @@ async function viewForest(id, my) {
       if (r.error) { toast(r.error); g.disabled = false; return; }
       req = ""; await pull(); window.scrollTo(0, 0);
     };
+    $("fbox").querySelectorAll("[data-fhs]").forEach(b => b.onclick = async () => {
+      b.disabled = true; let r; try { r = await api("/api/notes", { op: "forest_hist_swap", id, i: +b.dataset.fhs }); } catch (e) { r = { error: "서버에 닿지 못했습니다" }; }
+      if (r.error) { toast(r.error); b.disabled = false; return; }
+      toast("그 묶음으로 바꿨습니다"); await pull(); window.scrollTo(0, 0);
+    });
     $("fbox").querySelectorAll("[data-fpick]").forEach(b => b.onclick = async () => {
       b.disabled = true; let r; try { r = await api("/api/notes", { op: "forest_pick", id, qid: b.dataset.fpick }); } catch (e) { r = { error: "서버에 닿지 못했습니다" }; }
       if (r.error) { toast(r.error); b.disabled = false; return; }

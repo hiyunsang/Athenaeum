@@ -3173,7 +3173,7 @@ _FOREST_RULE = (
     "연구자가 던진 주제를 놓고 '큰 물음' 을 2~4개 낸다. 큰 물음은 틈 메우기가 아니다 — 남이 하다 만 것, 거의 다 한 것, 남이 한 것들 사이의 빈 칸(새 재료·새 조건·새 치수에 같은 방법)은 내지 않는다(그런 후보가 떠오르면 dropped 에 한 줄로 적고 버린다). 큰 물음은 세 갈래 가운데 하나에서 나온다:\n"
     "① phenomenon 현상: [이 주제 둘레에서 분야가 묻는 것]·[한 단계 위]·배경의 공부 장(엇갈림의 까닭·답하지 못한 것)·서재 목록을 가로질러 셋 이상의 논문에서 되풀이되거나 서로 엇갈리는 현상을 찾고, 그것들을 한 번에 설명할 숨은 변수·조건·틀을 묻는다. "
     "② assumption 전제: 그 논문들이 말없이 공유하는 전제(평면변형·정상 상태·균질·날카로운 공구·단열 전단·연속체 같은)를 찾아 그것이 어디서 깨지며 깨지면 무엇이 달라지는지 묻는다 — 누가 어디서 전제하는지를 서재 논문으로 든다. "
-    "[둘레 논문이 깔고 있던 틀] 이 있으면 그것이 전제의 첫 재료다 — 서로 다른 그룹의 논문 여럿이 같은 틀(◇ 저자가 적지 않은 것)을 깔고 있으면 그 틀이 흔들 전제의 후보다. 카드는 일부 논문에만 있으니 카드가 없는 논문의 틀은 [읽은 논문]에서 읽는다. "
+    "[둘레 논문이 깔고 있던 틀] 이 있으면 그것이 전제의 첫 재료다 — 서로 다른 그룹의 논문 여럿이 같은 틀(◇ 저자가 적지 않은 것)을 깔고 있으면 그 틀이 흔들 전제의 후보다. 카드는 일부 논문에만 있으니 카드가 없는 논문의 틀은 [읽은 논문]에서 읽는다. ★(우선 저널) 논문이 깐 틀과 ★ 저널의 도약 사례에 조금 더 무게를 둔다 — 그 밖 저널에는 변수만 바꾼 연구가 많다; 다만 그 밖 저널에서도 분야가 함께 깐 틀이 보이면 쓴다. "
     "흔드는 전제는 서로 다른 연구 그룹 셋 이상이 공유하는 분야의 전제여야 한다; 한 그룹의 모델이 둔 가정(그 모델 안의 두 단계가 한 기전인가 같은)을 의심하는 것은 그 그룹 연구의 나무다 — dropped 에. "
     "③ import 타 분야의 연구 짜임·방법: 다른 분야(유체·파괴역학·마찰화학·지질·생태·통계물리·역학 …)에서 연구의 짜임이나 방법론을 가져온다 — 그 분야의 내용(사실·수치·재료)을 이 문제에 섞는 것이 아니다. 가져올 수 있는 것은 둘: "
     "(가) 그 분야가 물음을 세우는 꼴 — 변수를 어떤 축으로 놓고, 무엇을 대조군·영가설로 두며, 어떤 양의 어떤 꼴(문턱·지수·척도 법칙·분포)로 판정하는가 (나) 측정·해석의 방법 — 실험 설계·통계·역산·척도화·시험 절차. "
@@ -4053,10 +4053,34 @@ def _apply_forest(nt, d, res, t0):
         rec = items[0]["id"]
     old = nt.get("forest") or {}
     pick = old.get("pick") if old.get("pick") in ids else ""
+    if old.get("items"):   # 앞 묶음은 '전에 찾은 주제' 로 남긴다 — 출발점을 바꿔 여러 번 찾을 수 있게 (2026-11-29)
+        nt["forest_hist"] = ([{k: old.get(k) for k in ("items", "recommend", "why", "start", "t", "model", "pick", "layers", "killed", "dropped", "material", "sec", "crit_t")}] + list(nt.get("forest_hist") or []))[:12]
     matst = _FOREST_MAT.pop(nt.get("id"), None)
     nt["forest"] = {"items": items, "recommend": rec, "why": S(d.get("why"), 800), "dropped": [S(x, 200) for x in (d.get("dropped") if isinstance(d.get("dropped"), list) else [])[:5] if S(x)],
                     "pick": pick, "pick_t": old.get("pick_t") if pick else None, "material": matst, "layers": (matst or {}).get("layers") or [], "start": (matst or {}).get("start") or {"kind": "field"},
                     "t": time.time(), "model": res.get("model", ""), "sec": round(time.time() - t0), "tok": res.get("tok")}
+
+
+def forest_hist_swap(nid, body):
+    """'전에 찾은 주제' 의 한 묶음을 지금 묶음과 바꾼다(지금 묶음은 그 자리로) — 고르기·설계서·토의는 지금 묶음을 본다"""
+    with _LOCK:
+        nt = _load(nid)
+        hist = list((nt or {}).get("forest_hist") or [])
+        try:
+            i = int(body.get("i"))
+        except Exception:
+            i = -1
+        if not nt or not (0 <= i < len(hist)):
+            return {"error": "그 묶음을 찾지 못했습니다"}
+        cur = nt.get("forest") or {}
+        nt["forest"] = dict(hist[i])
+        if cur.get("items"):
+            hist[i] = {k: cur.get(k) for k in ("items", "recommend", "why", "start", "t", "model", "pick", "layers", "killed", "dropped", "material", "sec", "crit_t")}
+        else:
+            hist.pop(i)
+        nt["forest_hist"] = hist
+        _save(nt)
+        return {"note": nt}
 
 
 def forest_pick(nid, body):
@@ -5486,6 +5510,8 @@ def handle_post(h, body):
             return h._send(200, job_cancel(nid, str(body.get("kind") or "")))
         if op == "framing_pick":                 # 연구의 틀 고르기 (2026-10-26)
             return h._send(200, framing_pick(nid, body))
+        if op == "forest_hist_swap":             # 전에 찾은 주제를 다시 꺼내기 (2026-11-29)
+            return h._send(200, forest_hist_swap(body.get("id"), body))
         if op == "forest_pick":                  # 큰 물음 고르기 (2026-10-28)
             return h._send(200, forest_pick(nid, body))
         if op == "trees_pick":                   # 작은 물음 고르기 (2026-10-29)

@@ -26,7 +26,7 @@ cfg = {}
 STATE_NAME = "_자동번역.json"
 OLD_DIR = "_옛판"
 EVERY = int(os.environ.get("ATHENAEUM_AUTOTR_EVERY") or 20)       # 초 — 살피는 간격 (환경 변수는 시험용; 2026-11-09 45 → 20: 새 논문은 바로바로)
-_DEFAULT = {"on": False, "summary": False, "redo": False, "before": "2026-10-24", "per_night": 8, "per_day_new": 12, "hours": [22, 8]}
+_DEFAULT = {"on": False, "summary": False, "redo": False, "before": "2026-10-24", "per_night": 8, "per_day_new": 12, "hours": [22, 8], "redo_par": 1}
 _LOCK = threading.RLock()
 _ST = {"thread": None, "err": "", "pause_until": 0.0, "redo_cache": None, "counting": False, "started": 0}
 _LIMIT_RX = re.compile(r"한도|limit|usage|rate|429|too many|quota|overloaded", re.I)
@@ -62,10 +62,14 @@ def settings():
     except Exception:
         pass
     s["on"], s["summary"], s["redo"] = bool(s.get("on")), bool(s.get("summary")), bool(s.get("redo"))
+    try:
+        s["redo_par"] = max(1, min(4, int(s.get("redo_par") or 1)))   # 옛 판을 동시에 몇 편 (2026-11-29)
+    except Exception:
+        s["redo_par"] = 1
     if _ts(s.get("before")) is None:
         s["before"] = _DEFAULT["before"]
     try:
-        s["per_night"] = max(1, min(40, int(s.get("per_night") or 8)))
+        s["per_night"] = max(1, min(300, int(s.get("per_night") or 8)))   # 300 까지 (2026-11-29, 사용자: 사용량이 남을 때 밤새 옛 판을 다 다시)
     except Exception:
         s["per_night"] = 8
     try:
@@ -88,7 +92,7 @@ def save_settings(body):
             s[k] = bool(body[k])
     if "before" in body and _ts(str(body.get("before") or "")) is not None:
         s["before"] = str(body["before"]).strip()[:10]
-    for k, lo, hi in (("per_night", 1, 40), ("per_day_new", 1, 60)):
+    for k, lo, hi in (("per_night", 1, 300), ("per_day_new", 1, 60), ("redo_par", 1, 4)):
         if k in body:
             try:
                 s[k] = max(lo, min(hi, int(body[k])))
@@ -337,7 +341,7 @@ def _count_redo_bg():
 
 
 # ---------- 시작·마무리 ----------
-def _start(st, f, mode, now, kind="translation"):
+def _start(st, f, mode, now, kind="translation", slot=None):
     stem = _stem(f)
     cur = {"file": f, "mode": mode, "kind": kind, "t0": now}
     if mode == "redo" and kind == "translation":
@@ -358,7 +362,7 @@ def _start(st, f, mode, now, kind="translation"):
     if r not in ("started", "running"):
         _mark_fail(st, _fkey(f, kind), "시작하지 못함(%s)" % r)
         return False
-    st["cur_sum" if kind == "summary" else "cur"] = cur
+    st[slot or ("cur_sum" if kind == "summary" else "cur")] = cur
     if kind == "translation":
         if mode == "redo":
             st["night"]["n"] = st["night"].get("n", 0) + 1
@@ -468,6 +472,10 @@ def _tick():
             _finalize(st, s, now, "cur")
         if st.get("cur_sum"):
             _finalize(st, s, now, "cur_sum")
+        extra = ["cur_r%d" % i for i in range(1, 4)]   # 옛 판을 함께 다시 만드는 칸 (redo_par 가 2 이상일 때)
+        for sl in extra:
+            if st.get(sl):
+                _finalize(st, s, now, sl)
         if s["on"] and not st.get("since"):
             st["since"] = now - 86400
         # 쉬는 중(한도)·Claude 문제·사람이 시킨 작업이 둘 넘게 도는 동안은 새로 시작하지 않는다
@@ -484,6 +492,14 @@ def _tick():
                     f, mode = c[0], "redo"
             if f:
                 _start(st, f, mode, now)
+        if free and s["redo"] and s.get("redo_par", 1) > 1 and _in_window(s["hours"]) and not cfg["others_busy"]():
+            busy = {(st.get(x) or {}).get("file") for x in ["cur"] + extra}
+            for sl in extra[:s["redo_par"] - 1]:
+                if st.get(sl) or st["night"].get("n", 0) >= s["per_night"]:
+                    continue
+                c = [x for x in _redo_list(st, s, now) if x not in busy]
+                if c and _start(st, c[0], "redo", now, slot=sl):
+                    busy.add(c[0])
         # 새 논문의 요약 — 번역을 기다리지 않고 그 옆에서 (지금 번역하는 논문의 요약부터)
         if free and s["on"] and s["summary"] and not st.get("cur_sum") and st["day"].get("ns", 0) < s["per_day_new"]:
             c = _new_candidates(st, s, now, pdfs, kind="summary")

@@ -193,6 +193,7 @@
     .page { padding: var(--s4) var(--s4) var(--s6); } #askbox .in { padding: var(--s3) var(--s4) var(--s4); }
     .navix { padding: 5px 9px; }
   }
+  .fhist { margin: 10px 0; font-size: 12.5px; } .fhist summary { cursor: pointer; color: var(--accent); } .fhg { border-top: 1px solid var(--line); padding: 6px 0; } .fhi { margin: 3px 0 3px 8px; line-height: 1.5; }   /* 전에 찾은 주제 (2026-11-29) */
   .flash { animation: flashbg 1.6s ease-out; } @keyframes flashbg { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }   /* 숲 키로 왔을 때 (2026-11-29) */
   .ftbox .fst { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; } .ftbox .fst .k2 { font-size: 12px; color: var(--text-3); margin-right: 4px; }   /* 주제 찾기의 출발점 (2026-11-29) */
   .ftbox .fst button { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); cursor: pointer; } .ftbox .fst button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -896,6 +897,7 @@ function renderCard() {
   const ftf = $("ftFind"); if (ftf) ftf.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); frameFind = ftf.value.trim(); frameLoad(frameFind); } };
   const qpick = async qid => { const r = await api("/api/notes", { op: "forest_pick", id: cur.id, qid }); if (r.error) { alert(r.error); return; } cur.forest = r.note.forest; renderCard(); renderListSoon(); };   /* 큰 물음 고르기 (2026-10-28) */
   el.querySelectorAll("[data-qpick]").forEach(r => r.onchange = () => { if (r.checked) qpick(r.dataset.qpick); });
+  el.querySelectorAll("[data-fhs]").forEach(b => b.onclick = async () => { b.disabled = true; const r = await api("/api/notes", { op: "forest_hist_swap", id: cur.id, i: +b.dataset.fhs }); if (r.error) { alert(r.error); b.disabled = false; return; } cur = r.note; renderCard(); renderTabs(); });
   const qu = $("qUnpick"); if (qu) qu.onclick = () => qpick("");
   const tpick = async tid => { const r = await api("/api/notes", { op: "trees_pick", id: cur.id, tid }); if (r.error) { alert(r.error); return; } cur.trees = r.note.trees; renderCard(); renderListSoon(); };   /* 작은 물음 고르기 (2026-10-29) */
   el.querySelectorAll("[data-tpick]").forEach(r => r.onchange = () => { if (r.checked) tpick(r.dataset.tpick); });
@@ -1197,6 +1199,7 @@ function forestKey() {
     if (q) q.focus({ preventScroll: true });
   }, 60);
 }
+const fstartKo = sq => !sq || sq.kind === "field" ? "분야 전체" : sq.kind === "own" ? "우리 연구" : "논문 「" + (sq.short || "") + "」";
 function forestHtml() {   /* 큰 물음 — 숲을 보는 출발점, 틀 앞에서 고른다 (2026-10-28, 사용자: '네가 내는 주제는 남이 한 것 틈에서 찾는 나무 연구 — 숲을 보고 타 분야 구조를 가져오는 것을 반영할 수 없나') */
   const q = cur.forest, pend = cur.forest_pending, answered = (cur.thread || []).some(m => m.role === "claude");
   let h = "<div class='sec secline' id='forestSec'>주제 찾기 — 숲" + (q && q.pick ? "<span class='n' style='background:var(--green)'>" + esc(q.pick) + "</span>" : "") + "<span class='r'>" +
@@ -1248,6 +1251,8 @@ function forestHtml() {   /* 큰 물음 — 숲을 보는 출발점, 틀 앞에�
   } else if (!pend) {
     h += "<div class='hint' style='line-height:1.6'>틈 메우기(남이 하다 만 것 · 거의 다 한 것 · 틈에서 찾기)는 나무를 보는 연구입니다. 여기서는 여러 논문에 걸친 현상, 분야가 공유하는 전제, 다른 분야의 연구 짜임·방법(내용이 아니라 물음을 세우는 꼴·측정과 해석의 절차)에서 출발하는 큰 물음을 찾습니다 — 주제가 속한 한 단계 위의 층으로 재료를 넓혀 재료 없이도 서는 물음을 하나 이상 두고, 물음마다 틀릴 수 있는 예측 하나와 대응표를 요구합니다. 토의가 한 번 오간 뒤 찾습니다.</div>";
   }
+  const hist = cur.forest_hist || [];
+  if (hist.length) h += "<details class='fhist'><summary>전에 찾은 주제 " + hist.length + "묶음 — 출발점을 바꿔 찾은 것</summary>" + hist.map((g, i) => "<div class='fhg'><div class='cm'>" + fmtDate(g.t) + " · 출발점: " + esc(fstartKo(g.start)) + (g.pick ? " · 고른 물음 " + esc(g.pick) : "") + " <button class='act' data-fhs='" + i + "' title='이 묶음을 지금 묶음으로 — 지금 묶음은 이 자리로 갑니다'>이 묶음으로 바꾸기</button></div>" + (g.items || []).map(x => "<div class='fhi'><b>" + esc(x.id) + "</b> " + esc(x.name || "") + " — " + esc((x.question || "").slice(0, 160)) + "</div>").join("") + "</div>").join("") + "</details>";
   if (!pend) h += "<textarea id='fqReq' placeholder='요청(선택) — 예: 타 분야의 방법론 쪽으로 / 전제를 흔드는 물음만 / 실험 없이 서재 자료만으로 가를 수 있는 것 / 파괴역학의 짜임으로' style='min-height:30px;margin-top:4px'></textarea>";
   return h;
 }
