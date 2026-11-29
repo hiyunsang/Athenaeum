@@ -757,7 +757,7 @@ function libDraw() {
     if (!f2.hidden) f2.innerHTML = [["", "전체 " + starred.length]].concat(slists.map(l => [l, l + " " + starred.filter(p => p.star.list === l).length])).concat(nn ? [["none", "주제 없음 " + nn]] : [])
       .map(f => "<button class='fc" + (f[0] === starL ? " on" : "") + "' data-l='" + esc(f[0]) + "'>" + esc(f[1]) + "</button>").join("");
   }
-  $("cnt").textContent = list.length + "편"; $("sortb").textContent = flt === "reading" || flt === "star" ? "" : sort === "year" ? "연도순" : "최근에 넣은 순";
+  $("cnt").textContent = list.length + "편"; $("sortb").textContent = flt === "reading" || flt === "star" ? "" : sort === "year" ? "연도순" : "최근에 넣은 순"; $("sortb").hidden = !$("sortb").textContent;   /* 글자 없이 남아 눌리면 차례만 몰래 바뀌었다 (2026-11-29) */
   $("liblist").innerHTML = list.length ? "" : "<div class='empty'><b>" + (papers && papers.length ? (flt === "star" ? "담아 둔 논문이 없습니다" : "맞는 논문이 없습니다") : "서재가 비어 있습니다") + "</b>" +
     (words.length ? "검색어를 줄이거나 다른 낱말로 찾아보세요." : flt === "star" ? "논문 줄 오른쪽 위의 ☆ 를 누르면 담기고, 길게 누르면 주제를 붙일 수 있습니다." : "") + "</div>";
   libMore();

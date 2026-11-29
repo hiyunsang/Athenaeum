@@ -1503,12 +1503,12 @@ function renderSide() {
   [qa, n].forEach(box => bindFigrefs(box));
 }
 document.getElementById("noteSave").onclick = async () => {
-  const t = document.getElementById("noteIn").value.trim(); if (!t) return;
+  const t = document.getElementById("noteIn").value.trim(); if (!t) { document.getElementById("noteIn").focus(); return; }   /* 빈 칸이면 칸에 커서 (2026-11-29) */
   notesData = await (await fetch("/api/notes", { method: "POST", body: JSON.stringify({ file, op: "add_note", text: t, quote: "", kind: "" }) })).json();
   document.getElementById("noteIn").value = ""; renderSide(); status("메모 저장됨");
 };
 document.getElementById("askBtn").onclick = async () => {
-  const q = document.getElementById("askIn").value.trim(); if (!q) return;
+  const q = document.getElementById("askIn").value.trim(); if (!q) { document.getElementById("askIn").focus(); return; }
   document.getElementById("askIn").value = ""; await ask(q, "");
 };
 document.getElementById("noteIn").addEventListener("keydown", e => { if (e.ctrlKey && e.key === "Enter") document.getElementById("noteSave").click(); });

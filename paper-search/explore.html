@@ -179,7 +179,7 @@ function needsSmart(q) { return /[가-힣]/.test(q) || q.split(/\s+/).length >= 
 
 async function search() {
   const q = document.getElementById("q").value.trim();
-  if (!q) return;
+  if (!q) { document.getElementById("q").focus(); return; }   /* 빈 칸이면 칸에 커서 (2026-11-29) */
   const smartBox = document.getElementById("smart");
   const korean = /[가-힣]/.test(q);
   if (needsSmart(q) && !smartBox.checked) smartBox.checked = true;   // 말로 적은 검색은 스마트 탐색이 필요

@@ -117,7 +117,7 @@ function labelChip(lb, gname) {
 function addRow(placeholder, fn) {
   const d = document.createElement("div"); d.className = "addrow";
   const i = document.createElement("input"); i.placeholder = placeholder; const b = document.createElement("button"); b.className = "btn"; b.textContent = "추가";
-  const go = () => { const v = i.value.trim(); if (v) fn(v); }; b.onclick = go; i.onkeydown = e => { if (e.key === "Enter") go(); };
+  const go = () => { const v = i.value.trim(); if (v) fn(v); else i.focus(); };   /* 빈 칸이면 칸에 커서 (2026-11-29) */ b.onclick = go; i.onkeydown = e => { if (e.key === "Enter") go(); };
   d.appendChild(i); d.appendChild(b); return d;
 }
 function renderTree() {

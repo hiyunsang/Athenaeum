@@ -193,6 +193,7 @@
     .page { padding: var(--s4) var(--s4) var(--s6); } #askbox .in { padding: var(--s3) var(--s4) var(--s4); }
     .navix { padding: 5px 9px; }
   }
+  .flash { animation: flashbg 1.6s ease-out; } @keyframes flashbg { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }   /* 숲 키로 왔을 때 (2026-11-29) */
   .ftbox { border: 1px solid var(--line); padding: 7px 10px 8px; margin: 6px 0 10px; } .ftbox .fth { font-size: 12.5px; margin-bottom: 5px; } .ftbox .fth .hint { display: inline; }   /* 논문의 틀에서 (2026-11-27) */
   .ftbox .ftr { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .ftbox select { flex: 1 1 180px; min-width: 0; max-width: 100%; font-size: 12.5px; } .ftbox input { flex: 0 1 130px; min-width: 90px; font-size: 12.5px; }
 </style>
@@ -692,7 +693,7 @@ function bindDec(root) {
   root.querySelectorAll("[data-decdel]").forEach(b => b.onclick = () => { if (confirm("이 결정을 지울까요?")) decApi({ did: b.dataset.decdel, del: 1 }); });
   root.querySelectorAll("[data-decedit]").forEach(b => b.onclick = () => { const d = (cur.decisions || []).find(x => x.id === b.dataset.decedit) || {}; const t = prompt("고친 문장", d.text || ""); if (t !== null && t.trim()) decApi({ did: b.dataset.decedit, text: t.trim() }); });
   const a = root.querySelector("#decAdd"), inp = root.querySelector("#decIn");
-  if (a && inp) { const go = () => { const t = inp.value.trim(); if (t) { inp.value = ""; decApi({ add: t }); } }; a.onclick = go; inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); go(); } }); }
+  if (a && inp) { const go = () => { const t = inp.value.trim(); if (t) { inp.value = ""; decApi({ add: t }); } else inp.focus(); }; a.onclick = go;   /* 비어 있으면 칸에 커서 — 아무 반응이 없었다 (2026-11-29) */ inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); go(); } }); }
 }
 function renderThread() {
   const el = $("thread"); if (!el || !cur) return;
@@ -763,7 +764,7 @@ function renderAsk() {
     "</span></div><div class='hint' id='askMsg'></div></div>";
   const ot = $("askOptTg"); if (ot) ot.onclick = () => { lsSet("notes_askopts", lsGet("notes_askopts", "0") === "1" ? "0" : "1"); renderAsk(); };
   const t = $("askIn"); t.oninput = () => { draft = t.value; }; t.addEventListener("keydown", e => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); send(); } });
-  $("askGo").onclick = send; $("askForest").onclick = () => { const t = $("askIn"), v = t ? t.value.trim() : ""; setTab("framing"); setTimeout(() => { const q = $("fqReq"); if (q && v && !q.value) q.value = v; const g = $("forestGo") || q; if (g) g.scrollIntoView({ block: "center" }); }, 60); };
+  $("askGo").onclick = send; $("askForest").onclick = forestKey;
   box.querySelectorAll(".fsz button").forEach(b => b.onclick = () => { const v = Math.min(20, Math.max(11, (+lsGet("ui_chat_font", "13") || 13) + (+b.dataset.f))); lsSet("ui_chat_font", String(v)); applyFont(); });
   if (first && !draft && URLP.get("ask") === "1" && cur.seed && cur.seed.text && cur.kind !== "ask") { t.value = draft = cur.seed.text.length > 300 ? "이것을 연구 주제로 세울 수 있을까? 서재에 이미 한 연구가 있는지, 새로움이 어디에 있는지, 어떤 실험으로 보일 수 있는지 따져 줘." : cur.seed.text; }
 }
@@ -1172,6 +1173,18 @@ async function frameLoad(q) {
   let r; try { r = await api("/api/notes/frames?id=" + encodeURIComponent(id) + (q ? "&q=" + encodeURIComponent(q) : "")); } catch (e) { r = { items: [] }; }
   frameCand[id] = r; if (cur && cur.id === id && cardTab === "framing") renderCard();
 }
+/* 묻기 옆의 숲 키 — 「틀」 갈래의 큰 물음 자리로 간다. 이미 그 갈래가 열려 있으면 화면이 그대로라 눌러도 아무 일 없는 것처럼 보였다(2026-11-29, 사용자: '묻기 옆에 있는 숲키는 작동을 안 하네')
+   → 늘 큰 물음 머리를 칸 맨 위로 굴리고 잠깐 빛나게 하며, 묻는 칸에 적어 둔 말은 요청 칸으로 옮기고 그 칸에 커서를 둔다 */
+function forestKey() {
+  const t = $("askIn"), v = t ? t.value.trim() : "";
+  setTab("framing");
+  setTimeout(() => {
+    const sec = $("forestSec"), q = $("fqReq"), body = $("cardbody");
+    if (q && v && !q.value) { q.value = v; t.value = ""; draft = ""; }
+    if (sec && body) { body.scrollTop = Math.max(0, body.scrollTop + sec.getBoundingClientRect().top - body.getBoundingClientRect().top - 6); sec.classList.remove("flash"); void sec.offsetWidth; sec.classList.add("flash"); }
+    if (q) q.focus({ preventScroll: true });
+  }, 60);
+}
 async function sendFrame() {
   const sel = $("ftSel"), x = sel && sel.value !== "" ? ((frameCand[cur.id] || {}).items || [])[+sel.value] : null;
   const eff = ($("askEff") || {}).value || lsGet("notes_effort", "xhigh"), rsel = ($("askRead") || {}).value || lsGet("notes_read", "auto"), study = ($("askStudy") || {}).value || "auto", msv = ($("askMs") || {}).value || "none", world = ($("askWorld") || {}).value || "auto";
@@ -1183,7 +1196,7 @@ async function sendFrame() {
 }
 function forestHtml() {   /* 큰 물음 — 숲을 보는 출발점, 틀 앞에서 고른다 (2026-10-28, 사용자: '네가 내는 주제는 남이 한 것 틈에서 찾는 나무 연구 — 숲을 보고 타 분야 구조를 가져오는 것을 반영할 수 없나') */
   const q = cur.forest, pend = cur.forest_pending, answered = (cur.thread || []).some(m => m.role === "claude");
-  let h = "<div class='sec secline'>큰 물음 — 숲" + (q && q.pick ? "<span class='n' style='background:var(--green)'>" + esc(q.pick) + "</span>" : "") + "<span class='r'>" +
+  let h = "<div class='sec secline' id='forestSec'>큰 물음 — 숲" + (q && q.pick ? "<span class='n' style='background:var(--green)'>" + esc(q.pick) + "</span>" : "") + "<span class='r'>" +
     (pend ? "<span style='color:var(--accent)'>" + (FOREST_STAGE[cur.forest_stage] || "찾는 중") + "…" + "</span> <button class='act' data-cancel='forest'>취소</button>"
       : "<button class='act' id='forestGo'" + (answered ? "" : " disabled title='먼저 한 번은 토의해야 합니다'") + " title='틈 메우기가 아닌 물음 — 여러 논문에 걸친 현상 · 분야가 공유하는 전제 · 다른 분야의 연구 짜임·방법(대응표)에서 출발하는 물음 2~4개 — 주제가 속한 한 단계 위의 층으로 재료를 넓혀 재료 없이도 서는 물음을 하나 이상. 물음마다 틀릴 수 있는 예측 하나, 다시 정리되는 기존 결과, 왜 아직 안 됐나, 우리 연구실로 되는가, 받을 논문(서재 밖). 쓰기 전에 논문 여섯 편쯤을 골라 읽고, 쓴 뒤에는 심사자가 물음마다 따져 고치거나 버립니다. 타 분야의 짜임은 세상 문헌(OpenAlex)으로 확인합니다 — Opus 10~15분'>" + (q ? "큰 물음 다시 찾기" : "큰 물음 찾기") + "</button>") + "</span></div>";
   if (cur.forest_error) h += "<div class='warnbox'>" + esc(cur.forest_error) + "</div>";
