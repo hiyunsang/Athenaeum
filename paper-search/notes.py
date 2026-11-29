@@ -746,11 +746,12 @@ def _craft_block():
     return text, {"craft": len(text), "craft_examples": len(ex)}
 
 
-def _background():
-    """시스템 프롬프트 — 물음마다 글자 하나까지 같아야 캐시가 맞는다(시각·주제 목록은 넣지 않는다). → (글, 통계)"""
+def _background(no_ms=False):
+    """시스템 프롬프트 — 물음마다 글자 하나까지 같아야 캐시가 맞는다(시각·주제 목록은 넣지 않는다). → (글, 통계)
+    no_ms: 쓰고 있는 원고를 싣지 않는다 — 새 연구 주제를 찾는 노트가 지금 쓰는 원고 쪽으로 쏠리지 않게(노트의 opts.no_ms, 2026-11-30)"""
     stats = {}
     blocks = []
-    for fn in (_lab_block, _craft_block, _fieldmap_block, _problems_block, _lib_block, _study_block, _hist_block, _gap_block, _ms_block):
+    for fn in (_lab_block, _craft_block, _fieldmap_block, _problems_block, _lib_block, _study_block, _hist_block, _gap_block) + (() if no_ms else (_ms_block,)):
         try:
             text, st = fn()
         except Exception as e:
@@ -764,6 +765,11 @@ def _background():
     text = head + "\n\n".join(blocks)
     stats["chars"] = len(text)
     return text, stats
+
+
+def _bg(nt):
+    """이 노트에 쓸 배경 — 노트가 원고를 빼 달라고 했으면 원고 없이"""
+    return _background(no_ms=bool(((nt or {}).get("opts") or {}).get("no_ms")))
 
 
 def background_view(full=False):
@@ -1554,7 +1560,7 @@ def _ask_job(nid):
         _stage("")
     try:
         others = [o for o in list_notes() if o["id"] != nid and o.get("kind") != "ask"]
-        system, _st = _background()
+        system, _st = _bg(nt)
         run = cfg.get("claude_run")
         ptext = _prompt(nt, question, lib, others, studies=stext, mstext=mstext, libtext=libtext, picked=bool(nt["thread"][-1].get("pick")), worldtext=worldtext, qkind=qkind, readtext=readtext, readfiles=[x["file"] for x in readinfo], foresttext=foresttext,
                         frametext=frametext, framehint=any(x.get("frame") for x in readinfo))
@@ -2682,7 +2688,7 @@ def _card_job(nid):
     t0 = time.time()
     res, err, card = None, "", None
     try:
-        system, _st = _background()
+        system, _st = _bg(nt)
         run = cfg.get("claude_run")
         res = run(prompt, timeout=900, model=model, effort=eff, tools="", system=system) if run else None
         card = _json_of(res.get("text")) if res else None
@@ -3327,7 +3333,7 @@ def _forest_critique(nid, model, eff):
             if lt:
                 out += "\n[서재에서 찾은 문장 — %s 의 물음과 예측에 가까운 것]\n%s\n" % (x["id"], lt[:3800])
         out += "\n" + _FOREST_CRIT
-        system, _st = _background()
+        system, _st = _bg(nt)
         run = cfg.get("claude_run")
         res = run(out, timeout=1200, model=model, effort=None, tools="", system=system, job=_job_key(nid, "forest", pend)) if run else None   # 보통 노력 — 서론 구조의 비평과 같다
         cancelled = bool((res or {}).get("cancelled"))
@@ -5142,7 +5148,7 @@ def _bg_job(nid, kind):
     t0 = time.time()
     res, err, d, cancelled = None, "", None, False
     try:
-        system, _st = _background()
+        system, _st = _bg(nt)
         run = cfg.get("claude_run")
         res = run(prompt, timeout=1500, model=model, effort=eff, tools="", system=system, job=_job_key(nid, kind, nt.get(kind + "_pending"))) if run else None
         cancelled = bool((res or {}).get("cancelled"))
@@ -5228,7 +5234,7 @@ def _intro_critique(nid, model, eff):
         dz = (dz or "") + "\n" + gc
     notes_ = intro.get("notes") or []
     prompt = ctx + ("\n" + kn if kn else "") + ("\n" + dz if dz else "") + (("\n[프로그램이 본 것 — 서재 분포와 견줌]\n" + "\n".join("- " + x for x in notes_) + "\n") if notes_ else "") + "\n[계획]\n" + plan_json + "\n\n" + ms._PLAN_CRIT % "서론(Introduction)" + "(이 계획의 src 는 '첫 저자 연도' 열쇠다 — 고친 설계도에서도 그 꼴로 적는다. 서재에 없는 것은 '서재 밖: ' 으로.)"
-    system, _st = _background()
+    system, _st = _bg(nt)
     run = cfg.get("claude_run")
     res = run(prompt, timeout=1200, model=model, effort=None if eff in ("xhigh", "max") else eff, tools="", system=system) if run else None
     c = _json_of((res or {}).get("text")) if res else None
@@ -5469,7 +5475,7 @@ def handle_get(h, url):
         model, eff = _EFFORT.get(_q(url, "effort") or (nt.get("opts") or {}).get("effort"), _EFFORT["xhigh"])
         lib = bool(a.get("lib"))
         top = max([int(mm.group(1)) for mm in (re.match(r"L(\d+)", k) for k in (a.get("lib_refs") or {})) if mm] or [0])
-        fixed, refs, info = _self_check(nt, q, a.get("text") or "", cfg.get("claude_run"), model, eff, _background()[0], "notes:gapdiag:%d" % int(time.time()), start=max(top, 24),
+        fixed, refs, info = _self_check(nt, q, a.get("text") or "", cfg.get("claude_run"), model, eff, _bg(nt)[0], "notes:gapdiag:%d" % int(time.time()), start=max(top, 24),
                                        tools="Read,Grep,Glob" if lib else "", add_dirs=[cfg["GEN_DIR"], cfg["ARCHIVE"]] if lib else (), debug=True)
         return h._send(200, {"info": info, "fixed": fixed, "refs": sorted(refs)})
     if p == "/api/notes/worldraw":           # 시험 틀용 — 서버의 world_search 를 글 그대로 불러 날것을 준다: ?text=
