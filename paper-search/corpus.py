@@ -141,7 +141,10 @@ def _in_window(hours):
 
 # ---------- 파일 ----------
 def _stem(f):
-    return os.path.splitext(os.path.basename(str(f or "")))[0]
+    """파일 이름 → stem. 떼는 것은 .pdf 뿐이다 — splitext 는 제목 속의 점(Ta-2.5W, Ti-6.5Al, 'etc. from work')을 확장자로 보아
+    그 뒤를 잘라, 그런 논문의 주석·갈래·틀 카드가 잘린 이름으로 저장되고 요약을 못 찾았다(2026-11-29)"""
+    b = os.path.basename(str(f or ""))
+    return b[:-4] if b.lower().endswith(".pdf") else b
 
 
 def _meta(stem):
