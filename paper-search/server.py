@@ -563,11 +563,14 @@ def claude_env():
     ② claude.ai 커넥터를 끈다(ENABLE_CLAUDEAI_MCP_SERVERS=false) — Athenaeum 은 커넥터를 쓰지 않는데, 계정에 연결된 커넥터들의
        도구 설명이 요청에 같이 실리면 호출마다 10만 토큰이 더 든다(2026-11-26 재 봄: 논문 고르기 호출 6.9만 → 17.7만, 캐시도 깨진다).
     ③ 서버가 Claude Code·데스크톱 앱의 세션에서 띄워졌으면(Claude 가 재시작 도구로 켠 서버가 그랬다) 그 세션의 변수(CLAUDECODE · CLAUDE_CODE_* · MCP_* …)를 뺀다 —
-       그 변수들이 있으면 claude 가 데스크톱 앱의 일부처럼 굴어 커넥터를 붙인다. 사용자가 일부러 둔 변수(CLAUDE_CONFIG_DIR · CLAUDE_CODE_GIT_BASH_PATH)와 세션 밖의 환경은 건드리지 않는다."""
+       그 변수들이 있으면 claude 가 데스크톱 앱의 일부처럼 굴어 커넥터를 붙인다. 사용자가 일부러 둔 변수(CLAUDE_CONFIG_DIR · CLAUDE_CODE_GIT_BASH_PATH)와 세션 밖의 환경은 건드리지 않는다.
+    ④ 대화 기록을 디스크에 남기지 않는다(CLAUDE_CODE_SKIP_PROMPT_HISTORY=1) — claude -p 는 부를 때마다 기록(jsonl)을 설정 폴더의 projects 에 쌓는데
+       Athenaeum 은 세션을 이어 가지 않아 다시 열 일이 없다(2026-12-26: 두 달 반에 15,372개 6.1GB). 옵션 --no-session-persistence 는 모르는 옵션이면 옛 CLI 가 오류로 끝나 쓰지 않는다."""
     env = dict(os.environ)
     for k in session_env_names(env):
         env.pop(k, None)
     env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+    env["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] = "1"
     d = claude_config_dir()
     if d:
         env["CLAUDE_CONFIG_DIR"] = d
