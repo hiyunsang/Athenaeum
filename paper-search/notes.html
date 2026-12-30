@@ -141,6 +141,14 @@
   #askbox .fkey { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px 3px 6px; border: 1px solid var(--line-2); border-radius: var(--r); background: none; color: var(--green); font-size: 12.5px; font-weight: 600; cursor: pointer; }      /* 숲 키 (2026-11-25) */
   #askbox .fkey svg { width: 19px; height: 19px; } #askbox .fkey:hover { background: var(--hover); } #askbox .fkey:disabled { opacity: .5; cursor: default; }
   #askbox .fsz .act { padding: 0 4px; }
+  /* 넣은 PDF (2026-12-30) — 있을 때만 묻는 칸 위에 한 줄 */
+  .fls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--s2); }
+  .fl { display: inline-flex; align-items: center; min-width: 0; max-width: min(100%, 360px); border: 1px solid var(--line-2); border-radius: var(--r); padding: 2px 2px 2px 8px; font-size: 12px; line-height: 1.6; }
+  .fl a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; cursor: pointer; } .fl a:hover { color: var(--accent); }
+  .fl a b { font-weight: 600; color: var(--text-2); margin-right: 5px; } .fl .pg { flex: none; color: var(--text-3); font-size: 11px; margin: 0 4px 0 7px; } .fl .act { flex: none; padding: 2px 7px; }
+  .fl.run { color: var(--accent); padding-right: 8px; }
+  #dropz { position: fixed; inset: 54px var(--s2) var(--s2); z-index: 50; display: flex; align-items: center; justify-content: center; text-align: center; padding: var(--s4); border: 2px dashed var(--accent); border-radius: var(--r); background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--accent); font-size: 14px; font-weight: 600; pointer-events: none; }
+  #dropz[hidden] { display: none; }
   .welcome { padding: var(--s8) var(--s6); max-width: 560px; margin: 0 auto; color: var(--text-2); line-height: 1.7; font-size: 13.5px; }
   .welcome h2 { font-family: var(--font-serif); font-size: 22px; font-weight: 600; color: var(--text); margin: 0 0 var(--s3); }
   .welcome ul { padding-left: 1.2em; } .welcome li { margin-bottom: .35em; }
@@ -193,6 +201,7 @@
     .page { padding: var(--s4) var(--s4) var(--s6); } #askbox .in { padding: var(--s3) var(--s4) var(--s4); }
     .navix { padding: 5px 9px; }
   }
+  @media (max-width: 460px) { #hdrNew { display: none; } }   /* 상태 고르기와 겹친다 — 「주제 목록」 맨 위가 새 주제 칸이다 (2026-12-30) */
   .fhist { margin: 10px 0; font-size: 12.5px; } .fhist summary { cursor: pointer; color: var(--accent); } .fhg { border-top: 1px solid var(--line); padding: 6px 0; } .fhi { margin: 3px 0 3px 8px; line-height: 1.5; }   /* 전에 찾은 주제 (2026-11-29) */
   .flash { animation: flashbg 1.6s ease-out; } @keyframes flashbg { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }   /* 숲 키로 왔을 때 (2026-11-29) */
   .ftbox .fst { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; } .ftbox .fst .k2 { font-size: 12px; color: var(--text-3); margin-right: 4px; }   /* 주제 찾기의 출발점 (2026-11-29) */
@@ -216,7 +225,7 @@
       <div class="ixh"><h2>주제 목록</h2><span class="hint">연구 주제를 놓고 Claude 와 토의합니다. Claude 는 서재의 논문 전부, 공부 장, 지난 탐색, 원고를 알고 답합니다.</span></div>
       <div class="newbox">
         <textarea id="newT" placeholder="새 연구 주제 (예: AM 금속의 이방성을 직교 절삭의 칩 생성으로 볼 수 있을까?)"></textarea>
-        <div class="nbrow"><button class="primary" id="newGo" title="연구 주제로 엽니다 — Claude 가 공저자처럼 새로움·실험·반론을 따집니다 (Ctrl+Enter)">주제 열기</button><span class="hint">공저자처럼 따지는 연구 주제로 엽니다. 분야를 설명받는 「물음」 으로 쓰려면 연 뒤 맨 위 제목 옆에서 바꿉니다.</span></div>
+        <div class="nbrow"><button class="primary" id="newGo" title="연구 주제로 엽니다 — Claude 가 공저자처럼 새로움·실험·반론을 따집니다 (Ctrl+Enter)">주제 열기</button><span class="hint">공저자처럼 따지는 연구 주제로 엽니다. 분야를 설명받는 「물음」 으로 쓰려면 연 뒤 맨 위 제목 옆에서 바꿉니다.<span id="newPdf" hidden> PDF 를 이 화면에 끌어다 놓으면 그 문서를 놓고 이야기하는 주제가 열립니다.</span></span></div>
       </div>
       <div id="list"></div>
       <div id="wanted"></div>
@@ -227,6 +236,8 @@
   <div id="cardsplit" title="끌어서 카드·계획 칸의 폭을 바꿉니다 · 두 번 누르면 기본 폭"></div>
   <aside id="cardp"><div id="cardtabs" hidden></div><div id="cardbody"></div></aside>
 </div>
+<div id="dropz" hidden></div>
+<input type="file" id="pdfPick" accept="application/pdf,.pdf" multiple hidden>
 <script>
 mountUiControls("header");
 const $ = id => document.getElementById(id);
@@ -319,7 +330,7 @@ function setPanel(on) {
 // ---------- 목록 ----------
 async function loadList() {
   let r; try { r = await api("/api/notes"); } catch (e) { return; }
-  items = r.items || []; if (r.usage) USAGE = r.usage; if (r.status) { META = r; META.plan_ko = Object.fromEntries(r.plan_keys || []); META.reviewer_ko = Object.fromEntries(r.reviewers || []); } renderList();
+  items = r.items || []; if (r.usage) USAGE = r.usage; if (r.status) { META = r; META.plan_ko = Object.fromEntries(r.plan_keys || []); META.reviewer_ko = Object.fromEntries(r.reviewers || []); $("newPdf").hidden = !META.files; } renderList();
   loadWanted(false);
 }
 async function loadWanted(sync) {   /* 받을 논문 대기열 — 큰 물음이 적은 서재 밖 원 논문·리뷰 (2026-10-28) */
@@ -339,7 +350,7 @@ function renderWanted() {
   el.innerHTML = h + "</details>";
   const dt = el.querySelector("details"); if (dt) dt.ontoggle = () => lsSet("notes_wanted_open", dt.open ? "1" : "0");
   el.querySelectorAll("[data-q]").forEach(b => b.onclick = () => openBig("/explore?q=" + encodeURIComponent(b.dataset.q) + "&go=1", "athenaeum_explore", "width=1280,height=900"));
-  el.querySelectorAll("[data-nid]").forEach(a => a.onclick = async () => { await open(a.dataset.nid); setTab("framing"); });
+  el.querySelectorAll("[data-nid]").forEach(a => a.onclick = async () => { await openNote(a.dataset.nid); setTab("framing"); });
   el.querySelectorAll("[data-wdel]").forEach(b => b.onclick = async () => { const r = await api("/api/notes", { op: "wanted_del", key: b.dataset.wdel }); wanted = r.items || []; renderWanted(); });
   const sb = $("wSync"); if (sb) sb.onclick = e => { e.preventDefault(); e.stopPropagation(); sb.textContent = "확인 중…"; loadWanted(true); };
   const wp = $("wPage"); if (wp) wp.onclick = e => { e.preventDefault(); e.stopPropagation(); openBig("/wanted", "athenaeum_wanted", "width=1100,height=860"); };
@@ -357,7 +368,7 @@ function renderList() {
   let h = tidy ? "<div class='tidybar'><span class='hint'>지울 주제를 고릅니다</span><button class='act' id='tdAll'>" + (tidy.size === items.length ? "모두 풀기" : "모두 고르기") + "</button><button class='act warn' id='tdDel'" + (tidy.size ? "" : " disabled") + ">고른 " + tidy.size + "개 지우기</button><button class='act' id='tdEnd'>끝</button></div>"
     : "<div class='tidybar'><button class='act' id='tdOn' title='주제를 여러 개 골라 한꺼번에 지웁니다'>여러 개 지우기</button></div>";
   const row = x => "<a class='oi" + (cur && x.id === cur.id ? " on" : "") + (tidy ? " tidy" + (tidy.has(x.id) ? " pk" : "") : "") + "' data-id='" + esc(x.id) + "'>" + (tidy ? "<span class='ck'></span>" : "<button class='act oidel' data-del='" + esc(x.id) + "' title='이 주제를 지웁니다'>지우기</button>") + "<div class='t'>" + esc(x.title) + "</div><div class='m'>" + fmtDate(x.updated || x.t) +
-      (x.pending ? " · <span class='run'>Claude 생각 중</span>" : x.answers ? " · 답 " + x.answers : " · 아직 묻지 않음") + (x.from === "paper" ? " · 논문에서" : "") + (x.card ? " · 카드" : "") + (x.forest ? " · 큰 물음" + (x.forest_pick ? " " + x.forest_pick : "") : "") + (x.trees ? " · 작은 물음" + (x.trees_pick ? " " + x.trees_pick : "") : "") + (x.framing ? " · 틀" + (x.framing_pick ? " " + x.framing_pick : "") : "") + (x.plan ? " · 설계서" : "") + (x.intro ? " · 서론" + (x.intro_drafts ? "(" + x.intro_drafts + "문단 씀)" : "") : "") + (x.open ? " · 반론 " + x.open : "") + (x.ms ? " · 원고" : "") + (x.busy ? " · <span class='run'>만드는 중</span>" : "") + "</div></a>";
+      (x.pending ? " · <span class='run'>Claude 생각 중</span>" : x.answers ? " · 답 " + x.answers : " · 아직 묻지 않음") + (x.from === "paper" ? " · 논문에서" : "") + (x.files ? " · PDF " + x.files : "") + (x.card ? " · 카드" : "") + (x.forest ? " · 큰 물음" + (x.forest_pick ? " " + x.forest_pick : "") : "") + (x.trees ? " · 작은 물음" + (x.trees_pick ? " " + x.trees_pick : "") : "") + (x.framing ? " · 틀" + (x.framing_pick ? " " + x.framing_pick : "") : "") + (x.plan ? " · 설계서" : "") + (x.intro ? " · 서론" + (x.intro_drafts ? "(" + x.intro_drafts + "문단 씀)" : "") : "") + (x.open ? " · 반론 " + x.open : "") + (x.ms ? " · 원고" : "") + (x.busy ? " · <span class='run'>만드는 중</span>" : "") + "</div></a>";
   const asks = items.filter(x => x.kind === "ask");   /* 물음 — 분야를 배우려는 대화는 상태와 무관하게 한 묶음 (2026-10-27) */
   if (asks.length) h += "<div class='sideh'>물음 <span class='n'>" + asks.length + "</span></div>" + asks.map(row).join("");
   META.status.forEach(s => {
@@ -370,7 +381,7 @@ function renderList() {
     const d = e.target.closest("[data-del]");
     if (d) { e.preventDefault(); e.stopPropagation(); delNotes([d.dataset.del]); return; }
     if (tidy) { const id = a.dataset.id; if (tidy.has(id)) tidy.delete(id); else tidy.add(id); renderList(); return; }
-    open(a.dataset.id);
+    openNote(a.dataset.id);
   });
   const on = (id, f) => { const b = $(id); if (b) b.onclick = f; };
   on("tdOn", () => { tidy = new Set(); renderList(); });
@@ -393,7 +404,7 @@ async function delNotes(ids) {   /* 서버는 파일을 없애지 않고 연구�
 }
 
 // ---------- 주제 열기 ----------
-async function open(id) {
+async function openNote(id) {   /* 이름을 open 으로 두지 말 것 — window.open 을 덮어써 openBig 이 새 창을 못 연다 (2026-12-30) */
   let r; try { r = await api("/api/notes/get?id=" + encodeURIComponent(id)); } catch (e) { return; }
   if (r.error || !r.note) { alert(r.error || "찾지 못했습니다"); return; }
   if (r.usage) USAGE = r.usage;
@@ -409,7 +420,7 @@ async function refresh() {   // 답·카드가 왔는지 (읽던 자리·쓰던 
   let r; try { r = await api("/api/notes/get?id=" + encodeURIComponent(cur.id)); } catch (e) { return; }
   if (!cur || r.error || !r.note || r.note.id !== cur.id) return;
   if (r.usage) USAGE = r.usage;
-  const keys = n => [n.thread, n.pending, n.error, n.card, n.card_pending, n.card_error, n.plan, n.plan_pending, n.plan_error, n.plan_edited, n.objections, n.review_pending, n.review_error, n.ms, n.draft_pending, n.draft_error, n.intro, n.intro_pending, n.intro_error, n.intro_edited, n.matrix, n.matrix_pending, n.matrix_error, n.argmap, n.argmap_pending, n.argmap_error, n.gapcheck, n.gapcheck_pending, n.gapcheck_error, n.framing, n.framing_pending, n.framing_error, n.forest, n.forest_pending, n.forest_error, n.forest_stage, n.trees, n.trees_pending, n.trees_error, n.digest, n.digest_pending, n.digest_error];
+  const keys = n => [n.thread, n.pending, n.error, n.card, n.card_pending, n.card_error, n.plan, n.plan_pending, n.plan_error, n.plan_edited, n.objections, n.review_pending, n.review_error, n.ms, n.draft_pending, n.draft_error, n.intro, n.intro_pending, n.intro_error, n.intro_edited, n.matrix, n.matrix_pending, n.matrix_error, n.argmap, n.argmap_pending, n.argmap_error, n.gapcheck, n.gapcheck_pending, n.gapcheck_error, n.framing, n.framing_pending, n.framing_error, n.forest, n.forest_pending, n.forest_error, n.forest_stage, n.trees, n.trees_pending, n.trees_error, n.digest, n.digest_pending, n.digest_error, n.files];
   const before = JSON.stringify(keys(cur)), after = JSON.stringify(keys(r.note));
   const wasPending = !!cur.pending, dgT = (cur.digest || {}).t || 0;
   const pb = TAB_PEND(cur), pa = TAB_PEND(r.note);
@@ -565,9 +576,11 @@ function msgHtml(m, i) {
   if (m.role === "user") return "<div class='msg me'><div class='who'>나 · " + fmtDate(m.t) + "" + "</div><div class='body'>" + esc(m.text) + "</div></div>";
   if (m.role === "chat") return "<div class='msg chatin'><div class='who'>Claude 채팅에서 가져온 글 · " + fmtDate(m.t) + (m.src ? " · " + esc(m.src) : "") + "</div>" + claudeHtml(m.text) + "</div>";   /* 다른 창의 Claude 와 나눈 이야기를 정리해 넣은 것 (2026-11-07) */
   const titles = {}; (m.studies || []).forEach(x => { titles[x.id] = x.title || ""; });
-  const anc = m.anchors || {}, lrf = m.lib_refs || {}, wrf = m.world_refs || {};   /* wrf = 세상의 문헌에서 찾은 논문(W3) — 누르면 제목과 초록 (2026-11-11) */
-  const link = html => (!Object.keys(anc).length && !Object.keys(lrf).length && !Object.keys(wrf).length) ? html : html.replace(/⟦\s*((?:[A-D]\d{1,2}\.\d{1,2}|L\d{1,2}(?:\s+[sx]\d{1,4})?|W\d{1,2})(?:\s*[,·]\s*(?:[A-D]\d{1,2}\.\d{1,2}|L\d{1,2}(?:\s+[sx]\d{1,4})?|W\d{1,2}))*)\s*⟧/g, (all, ids) =>   /* 공부 장의 논지 번호 → 공부 창의 그 문장 (2026-10-29) · 서재 문장 번호 → 원문·번역 (2026-11-09) */
+  const anc = m.anchors || {}, lrf = m.lib_refs || {}, wrf = m.world_refs || {}, frf = m.file_refs || {};   /* wrf = 세상의 문헌에서 찾은 논문(W3) — 누르면 제목과 초록 (2026-11-11) */
+  const link = html => (!Object.keys(anc).length && !Object.keys(lrf).length && !Object.keys(wrf).length && !Object.keys(frf).length) ? html : html.replace(/⟦\s*((?:[A-D]\d{1,2}\.\d{1,2}|L\d{1,2}(?:\s+[sx]\d{1,4})?|W\d{1,2}|F\d{1,2}(?:\s+p\d{1,4}(?:-\d{1,4})?)?)(?:\s*[,·]\s*(?:[A-D]\d{1,2}\.\d{1,2}|L\d{1,2}(?:\s+[sx]\d{1,4})?|W\d{1,2}|F\d{1,2}(?:\s+p\d{1,4}(?:-\d{1,4})?)?))*)\s*⟧/g, (all, ids) =>   /* 공부 장의 논지 번호 → 공부 창의 그 문장 (2026-10-29) · 서재 문장 번호 → 원문·번역 (2026-11-09) */
     ids.split(/\s*[,·]\s*/).map(id => {
+      if (/^F/.test(id)) { const r = frf[id]; if (!r) return esc(id);   /* 넣은 PDF 의 쪽 (2026-12-30) */
+        return (cur.files || []).some(f => f.id === r.fid) ? "<a class='lref' data-fk='" + esc(r.fid) + "' data-p='" + (+r.p || 0) + "' title='넣은 PDF 「" + esc(r.name || "") + "」" + (r.p ? " " + r.p + "쪽" : "") + " · 누르면 그 쪽을 엽니다'>" + esc(id) + "</a>" : "<span class='lref' style='cursor:default' title='「" + esc(r.name || "") + "」 — 이 주제에서 뺀 PDF 입니다'>" + esc(id) + "</span>"; }
       if (/^W/.test(id)) { const r = wrf[id]; return r ? "<a class='lref' data-wk='" + esc(id) + "' data-mi='" + i + "' title='" + esc((r.top ? "★ " : "") + [r.abbr || r.venue || "", r.year || "", r.author || ""].filter(Boolean).join(" ") + " — " + (r.title || "") + " · 누르면 초록") + "'>" + esc(id) + "</a>" : ""; }
       if (/^L/.test(id)) { const r = lrf[id]; return r ? "<a class='lref' data-lk='" + esc(id) + "' data-mi='" + i + "' title='" + esc((r.star ? "★ " : "") + (r.short || "") + (r.journal ? " · " + r.journal : "") + (r.paper ? " — 논문" : (r.page != null ? " · p." + (r.page + 1) : "")) + " · 누르면 원문과 번역") + "'>" + esc(id) + "</a>" : esc(id); }
       const a = anc[id]; return a ? "<a class='stc' data-st='" + esc(a.sid) + "' data-si='" + a.si + "' data-u='" + esc(a.key) + "' data-cid='" + esc(id) + "'" + (a.fb ? " data-fb='1'" : "") + " title='" + esc(("공부 「" + (titles[a.sid] || "") + "」 — " + (a.claim || a.t || "")).slice(0, 220)) + " · 누르면 그 논지와 근거 원문'>" + esc(id) + "</a>" : esc(id); }).join(" "));
@@ -578,13 +591,18 @@ function msgHtml(m, i) {
   const gc = m.selfcheck, gh = gc && (gc.verdict === "fixed" || gc.verdict === "kept") ? " · 없다고 한 주장 " + (gc.claims || []).length + "개를 서재에서 다시 확인" + (gc.verdict === "fixed" ? "해 고침" : "") : "";   /* 빈자리 확인 (2026-11-26) */
   return "<div class='msg'><div class='who'><img src='/logo/claude_mascot.png' alt='' onerror='this.remove()'>Claude · " + esc(m.model || "") + (m.sec ? " · " + fmtDur(m.sec) : "") +
     (m.tok ? " · 읽은 토큰 " + fmtTok(m.tok.in) + (m.tok.cached ? " (캐시 " + fmtTok(m.tok.cached) + ")" : "") : "") + (m.lib && m.turns > 1 ? " · 원문을 열어 봄" : "") + lh + rh + fh + wh + gh + (m.fallback ? " · " + esc(m.fallback) : "") + (usageText(m.usage) ? " · 한도 사용 " + esc(usageText(m.usage)) : "") +
-    ((m.studies || []).length ? " · 공부 " + m.studies.map(x => "「" + esc(clip(x.title, 26)) + "」").join(" ") + " 을 봄" : "") + (m.ms ? " · 원고 「" + esc(clip(m.ms.title, 26)) + "」 을 봄" : "") + "</div>" + citeMark(link(claudeHtml(m.text)), m.cites) + cissueHtml(m) + "</div>";
+    ((m.studies || []).length ? " · 공부 " + m.studies.map(x => "「" + esc(clip(x.title, 26)) + "」").join(" ") + " 을 봄" : "") + (m.ms ? " · 원고 「" + esc(clip(m.ms.title, 26)) + "」 을 봄" : "") + filesSeen(m) + "</div>" + citeMark(link(claudeHtml(m.text)), m.cites) + cissueHtml(m) + "</div>";
 }
 /* 답이 든 서재 논문을 요약과 견줘 어긋난 말 — 답 뒤의 정리 호출이 같이 본다 */
 function cissueHtml(m) {
   const xs = m.cite_issues || []; if (!xs.length) return "";
   return "<div class='cissue' title='답이 끝난 뒤 프로그램이 답이 든 서재 논문을 그 논문의 요약과 견준 것입니다. 다음 물음에 같이 가서 Claude 가 바로잡습니다'>서재의 요약과 어긋난 말" +
     xs.map(x => "<div><b>" + esc(x.key) + "</b> — 답: " + esc(x.said) + " / 요약: " + esc(x.is) + (x.file ? " <a class='act' target='athenaeum_reader' href='/view?file=" + encodeURIComponent(x.file) + "&kind=summary'>요약 열기 ↗</a>" : "") + "</div>").join("") + "</div>";
+}
+function filesSeen(m) {   /* 이 답이 본 넣은 PDF */
+  const fs = m.files || []; if (!fs.length) return "";
+  if (fs.every(x => x.lost)) return " · 넣은 PDF 를 열지 못함";
+  return " · PDF " + fs.slice(0, 3).map(x => "「" + esc(clip(x.name, 26)) + "」" + (x.lost ? "(열지 못함)" : x.n && x.n < x.pages ? "(" + x.pages + "쪽 가운데 " + x.n + "쪽)" : "")).join(" ") + (fs.length > 3 ? " 외 " + (fs.length - 3) + "개" : "") + " 을 봄";
 }
 function clip(t, n) { t = String(t || ""); return t.length > n ? t.slice(0, n).trim() + "…" : t; }   /* 잘린 제목은 잘렸다고 보이게 */
 /* 답 끝의 선택지 — 마지막 답이 Claude 의 것이고 기다리는 물음이 없을 때만 (2026-11-11) */
@@ -723,13 +741,13 @@ function renderThread() {
   el.querySelectorAll(".go[data-q]").forEach(a => a.onclick = () => openBig("/explore?q=" + encodeURIComponent(a.dataset.q) + "&go=1", "athenaeum_explore", "width=1280,height=900"));
   el.querySelectorAll(".go[data-study]").forEach(a => a.onclick = () => openBig("/study?topic=" + encodeURIComponent(a.dataset.study), "athenaeum_study", "width=1440,height=920"));
   el.querySelectorAll("a.stc").forEach(a => a.onclick = e => { e.preventDefault(); stcPop(a); });   /* 논지·장의 문장·근거 원문을 이 창에, 거기서 공부 창으로 (2026-10-29) */
-  el.querySelectorAll("a.lref").forEach(a => a.onclick = e => { e.preventDefault(); (a.dataset.wk ? worldPop : libPop)(a); });   /* 서재 문장 번호 → 원문·번역, 거기서 읽기 창으로 (2026-11-09) */
+  el.querySelectorAll("a.lref").forEach(a => a.onclick = e => { e.preventDefault(); if (a.dataset.fk) openPdf(a.dataset.fk, +a.dataset.p); else (a.dataset.wk ? worldPop : libPop)(a); });   /* 서재 문장 번호 → 원문·번역, 거기서 읽기 창으로 (2026-11-09) */
   bindDec(el);
   clearInterval(tick);
   if (cur.pending) {
     const eff = (cur.opts || {}).effort || "xhigh", T = expect(eff);
     const tk = () => { const el2 = Date.now() / 1000 - cur.pending, b = $("askBar"), e2 = $("askEta"); if (!b) { clearInterval(tick); return; }
-      b.style.width = Math.round(Math.min(0.92, el2 / T * 0.9) * 100) + "%"; e2.textContent = (cur.stage === "world" ? "세상의 문헌을 찾는 중 · " : cur.stage === "lib" ? "서재를 찾는 중 · " : cur.stage === "read" ? "읽을 논문을 고르는 중 · " : cur.stage === "forest" ? "숲을 볼 재료를 모으는 중 · " : cur.stage === "check" ? "없다고 한 것을 서재에서 다시 확인하는 중 · " : cur.stage === "frame" ? "출발 논문을 인용한 서재 논문을 찾는 중 · " : cur.stage === "framecard" ? "출발 논문의 틀 카드를 만드는 중(1~2분) · " : el2 > T ? "예상(" + fmtDur(T) + ")보다 오래 걸리고 있습니다 · " : "Claude 생각 중 · ") + fmtDur(el2) + "째"; };
+      b.style.width = Math.round(Math.min(0.92, el2 / T * 0.9) * 100) + "%"; e2.textContent = (cur.stage === "world" ? "세상의 문헌을 찾는 중 · " : cur.stage === "lib" ? "서재를 찾는 중 · " : cur.stage === "file" ? "넣은 PDF 를 읽는 중 · " : cur.stage === "read" ? "읽을 논문을 고르는 중 · " : cur.stage === "forest" ? "숲을 볼 재료를 모으는 중 · " : cur.stage === "check" ? "없다고 한 것을 서재에서 다시 확인하는 중 · " : cur.stage === "frame" ? "출발 논문을 인용한 서재 논문을 찾는 중 · " : cur.stage === "framecard" ? "출발 논문의 틀 카드를 만드는 중(1~2분) · " : el2 > T ? "예상(" + fmtDur(T) + ")보다 오래 걸리고 있습니다 · " : "Claude 생각 중 · ") + fmtDur(el2) + "째"; };
     tk(); tick = setInterval(tk, 1000);
   }
 }
@@ -740,7 +758,7 @@ function remember(eff, sec) { const k = eff + "|" + sec; if (seen.has(k)) return
 function renderAsk() {
   const box = $("askbox"); if (!cur) { box.hidden = true; return; }
   box.hidden = false;
-  if (cur.pending) { box.innerHTML = "<div class='in'><div class='hint'>답을 기다리는 중입니다. 답이 오면 이어서 물을 수 있습니다.</div></div>"; return; }
+  if (cur.pending) { box.innerHTML = "<div class='in'>" + filesHtml() + "<div class='hint'>답을 기다리는 중입니다. 답이 오면 이어서 물을 수 있습니다.</div></div>"; bindFiles(box); return; }
   const effSaved = lsGet("notes_effort", "xhigh"), eff = (effSaved === "max" || !EFFORT[effSaved]) ? "xhigh" : effSaved, first = !(cur.thread || []).length, study = lsGet("notes_study", "auto");   /* 최대는 그 물음에만 — 다음 물음은 엑스트라로 (2026-10-30: 최대와 서재 찾아보기가 같이 기억돼 물음마다 13분·100만 토큰이 들었다). 서재 「원문까지」 는 2026-11-23 부터 고른 대로 기억한다(readSel) */
   const studies = META.studies || [], studyOk = study === "auto" || study === "none" || studies.some(x => x.id === study), sv = studyOk ? study : "auto";
   const studyOpts = "<option value='auto'" + (sv === "auto" ? " selected" : "") + ">공부 장: 알아서</option><option value='none'" + (sv === "none" ? " selected" : "") + ">공부 장 안 봄</option>" +
@@ -753,10 +771,10 @@ function renderAsk() {
   const lastLine = lastA ? "지난 답: " + fmtDur(lastA.sec) + (lastA.tok ? " · 읽은 토큰 " + fmtTok(lastA.tok.in) : "") + (EFFORT[(cur.opts || {}).effort] ? " · " + EFFORT[(cur.opts || {}).effort] : "") + (lastA.lib && lastA.turns > 1 ? " · 원문을 열어 봄" : "") + ((lastA.studies || []).length ? " · 공부 " + lastA.studies.length + "장" : "") + (lastA.ms ? " · 원고" : "") + " — 답의 길이는 물음의 길이를 따릅니다(길게 받으려면 '자세히')" : "";
   const opts = lsGet("notes_askopts", "0") === "1";   /* 선택지는 「옵션」 뒤로 (2026-10-30: 단추가 너무 많다) */
   const val = cur.error ? ((cur.thread || []).slice(-1)[0] || {}).text || draft : draft;
-  const ph = !first ? "이어서 묻기 (Ctrl+Enter)" : cur.kind === "ask" ? "읽고 나서 궁금한 것을 물어 보세요 (Ctrl+Enter) — 예: 이 분야의 큰 흐름은? 이 논문은 그 안에서 어디에 서나? 우리 서재의 논문들은 무엇을 말하나?" :
+  const ph = !first ? "이어서 묻기 (Ctrl+Enter)" : (cur.files || []).length ? "넣은 PDF 를 놓고 물어 보세요 (Ctrl+Enter) — 예: 이 논문의 핵심과 약한 곳은? 우리 연구와 무엇이 다른가?" : cur.kind === "ask" ? "읽고 나서 궁금한 것을 물어 보세요 (Ctrl+Enter) — 예: 이 분야의 큰 흐름은? 이 논문은 그 안에서 어디에 서나? 우리 서재의 논문들은 무엇을 말하나?" :
     (cur.seed && cur.seed.text ? "출발점을 놓고 물어 보세요 — 예: 이걸 연구 주제로 세울 수 있을까? (Ctrl+Enter)" : "첫 물음 (Ctrl+Enter) — 예: 이 주제, 서재에 이미 한 연구가 있나? 새로움이 어디에 있을까?");
-  box.innerHTML = "<div class='in'><textarea id='askIn' placeholder='" + ph + "'>" + esc(val) + "</textarea>" +
-    "<div class='row'><button class='primary' id='askGo'>묻기</button><button class='fkey' id='askForest' title='숲 — 큰 물음을 엽니다(오른쪽 「틀」). 세부 공백이 아니라 여러 논문에 걸친 현상 · 분야가 공유하는 전제 · 다른 분야의 짜임에서 출발하는 물음을 찾고, 심사자가 한 번 따져 고칩니다. 묻는 칸에 적어 둔 말은 요청으로 넘어갑니다'>" + FOREST_IC + "숲</button><button class='act' id='askOptTg' title='모델 · 서재 읽기 · 공부 장 · 원고 · 세상 문헌 · 글씨 크기'>" + (opts ? "옵션 접기" : "옵션") + "</button><span class='opts'" + (opts ? "" : " hidden") + "><select id='askEff' title='답하는 모델'>" + Object.keys(EFFORT).map(k => "<option value='" + k + "'" + (eff === k ? " selected" : "") + ">" + EFFORT[k] + "</option>").join("") + "</select>" +
+  box.innerHTML = "<div class='in'>" + filesHtml() + "<textarea id='askIn' placeholder='" + ph + "'>" + esc(val) + "</textarea>" +
+    "<div class='row'><button class='primary' id='askGo'>묻기</button><button class='fkey' id='askForest' title='숲 — 큰 물음을 엽니다(오른쪽 「틀」). 세부 공백이 아니라 여러 논문에 걸친 현상 · 분야가 공유하는 전제 · 다른 분야의 짜임에서 출발하는 물음을 찾고, 심사자가 한 번 따져 고칩니다. 묻는 칸에 적어 둔 말은 요청으로 넘어갑니다'>" + FOREST_IC + "숲</button>" + (META.files ? "<button class='act' id='askPdf' title='이 토의에서 같이 볼 PDF 를 넣습니다 — 서재에는 들어가지 않고 이 주제에만 남습니다. 파일을 창에 끌어다 놓거나 붙여 넣어도(Ctrl+V) 됩니다. 물음마다 그 글이 같이 가므로 논문 한 편에 토큰이 1만쯤 더 듭니다'>PDF 넣기</button>" : "") + "<button class='act' id='askOptTg' title='모델 · 서재 읽기 · 공부 장 · 원고 · 세상 문헌 · 글씨 크기'>" + (opts ? "옵션 접기" : "옵션") + "</button><span class='opts'" + (opts ? "" : " hidden") + "><select id='askEff' title='답하는 모델'>" + Object.keys(EFFORT).map(k => "<option value='" + k + "'" + (eff === k ? " selected" : "") + ">" + EFFORT[k] + "</option>").join("") + "</select>" +
     "<select id='askStudy' title='주제와 맞는 다 쓴 공부 장의 논지·엇갈림·답하지 못한 것·식을 물음에 붙입니다 — 알아서 = 맞는 장 둘까지(없으면 안 붙음). 답의 C1.2 같은 번호를 누르면 그 논지와 근거 원문이 뜹니다'>" + studyOpts + "</select>" +
     "<select id='askMs' title='고른 원고의 글(제목·초록·절·그림 캡션)을 물음에 붙입니다 — 우리 실험의 장비·조건·측정값·기호의 뜻을 알고 답하게. 「알아서」 는 주제와 맞는 원고가 있을 때만 붙입니다. 붙으면 토큰 1만~2만이 더 듭니다'>" + msOpts + "</select>" +
     "<select id='askWorld' title='기본은 서재만 보고 답합니다. 「세상 문헌에서 찾아 줘」 라고 묻거나 답 끝의 그런 선택지를 누르면, 그 물음에서만 학술 데이터베이스(OpenAlex·Scopus)에서 가까운 논문 스무 편쯤의 제목과 초록을 찾아 같이 봅니다(15~45초 더 걸림). 「물음마다」 로 두면 이 주제에서는 연구가 될 만한지·선행연구를 물을 때마다 찾습니다 — 서재에 논문이 거의 없는 새 주제에 맞습니다'>" + worldOpts + "</select>" +
@@ -767,9 +785,64 @@ function renderAsk() {
     "</span></div><div class='hint' id='askMsg'></div></div>";
   const ot = $("askOptTg"); if (ot) ot.onclick = () => { lsSet("notes_askopts", lsGet("notes_askopts", "0") === "1" ? "0" : "1"); renderAsk(); };
   const t = $("askIn"); t.oninput = () => { draft = t.value; }; t.addEventListener("keydown", e => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); send(); } });
-  $("askGo").onclick = send; $("askForest").onclick = forestKey;
+  $("askGo").onclick = send; $("askForest").onclick = forestKey; bindFiles(box);
   box.querySelectorAll(".fsz button").forEach(b => b.onclick = () => { const v = Math.min(20, Math.max(11, (+lsGet("ui_chat_font", "13") || 13) + (+b.dataset.f))); lsSet("ui_chat_font", String(v)); applyFont(); });
   if (first && !draft && URLP.get("ask") === "1" && cur.seed && cur.seed.text && cur.kind !== "ask") { t.value = draft = cur.seed.text.length > 300 ? "이것을 연구 주제로 세울 수 있을까? 서재에 이미 한 연구가 있는지, 새로움이 어디에 있는지, 어떤 실험으로 보일 수 있는지 따져 줘." : cur.seed.text; }
+}
+/* ---------- 넣은 PDF (2026-12-30, 사용자: '연구노트에도 PDF 넣을 수 있으면 좋을 거 같음') ----------
+   이 토의에서 같이 볼 문서. 서재에는 들어가지 않고 이 주제에만 남는다. 답이 가리킨 F1 p3 을 누르면 그 PDF 의 3쪽이 열린다 */
+let fileBusy = null;   /* 넣는 중인 것 {nid, text} */
+function openPdf(fid, p) { openBig("/api/notes/pdf?id=" + encodeURIComponent(cur.id) + "&fid=" + encodeURIComponent(fid) + (p ? "&p=" + p + "#page=" + p : ""), "athenaeum_notepdf", "width=1000,height=900"); }   /* 쪽을 물음표 뒤에도 — # 뒤만 바뀌면 열려 있던 PDF 가 움직이지 않는다 */
+function filesHtml() {
+  const fs = cur.files || [], busy = fileBusy && fileBusy.nid === cur.id; if (!fs.length && !busy) return "";
+  return "<div class='fls'>" + fs.map(f => "<span class='fl'><a data-fo='" + esc(f.id) + "' title='" + esc(f.title) + " — " + esc(f.name) + (f.scan ? " · 글자가 없는 PDF 라 Claude 가 쪽을 그림으로 읽습니다" : "") + " · 누르면 엽니다'><b>" + esc(f.id) + "</b>" + esc(f.title) + "</a><span class='pg'>" + f.pages + "쪽</span>" +
+    (cur.pending ? "" : "<button class='act' data-fx='" + esc(f.id) + "' title='이 주제에서 뺍니다' aria-label='빼기'>×</button>") + "</span>").join("") + (busy ? "<span class='fl run'>" + esc(fileBusy.text) + "</span>" : "") + "</div>";
+}
+function bindFiles(box) {
+  box.querySelectorAll("[data-fo]").forEach(a => a.onclick = () => openPdf(a.dataset.fo, 0));
+  box.querySelectorAll("[data-fx]").forEach(b => b.onclick = () => delPdf(b.dataset.fx));
+  const p = $("askPdf"); if (p) p.onclick = () => $("pdfPick").click();
+}
+function askRedraw() { const w = $("thwrap"), end = w.scrollHeight - w.scrollTop - w.clientHeight < 80; renderAsk(); if (end) w.scrollTop = w.scrollHeight; }   /* 묻는 칸이 높아져도 보던 끝이 가려지지 않게 */
+function askFocus() { const t = $("askIn"); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
+async function delPdf(fid) {
+  const f = (cur.files || []).find(x => x.id === fid) || {}, nid = cur.id;
+  const used = (cur.thread || []).some(m => Object.values(m.file_refs || {}).some(r => r.fid === fid));
+  if (used && !confirm("「" + clip(f.title, 60) + "」 을 뺄까요?\n\n이 PDF 를 가리킨 답이 있습니다. 빼면 그 번호를 눌러도 열리지 않습니다.")) return;
+  let r; try { r = await api("/api/notes", { op: "file_del", id: nid, fid }); } catch (e) { r = { error: "서버 연결 실패" }; }
+  if (r.note && cur && cur.id === nid) { cur.files = r.note.files; const w = $("thwrap"), y = w.scrollTop; renderThread(); renderAsk(); w.scrollTop = y; }
+  if (r.error) fileMsg(r.error);
+  renderListSoon();
+}
+function fileMsg(t) { const m = $("askMsg"); if (m && !showIx) m.textContent = "⚠ " + t; else alert(t); }
+const readB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",", 2)[1] || ""); r.onerror = () => no(r.error); r.readAsDataURL(f); });
+/* 여러 개면 차례로. 토의를 보고 있으면 그 주제에, 주제 목록이면 첫 PDF 로 새 주제를 열고 나머지를 거기에 */
+async function addPdfs(list) {
+  const fs = [...list].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf"), errs = [];
+  if (!fs.length) { fileMsg("PDF 파일만 넣을 수 있습니다"); return; }
+  if (fileBusy) { fileMsg("앞의 PDF 를 넣는 중입니다 — 끝나면 다시 넣어 주세요"); return; }
+  let nid = !showIx && cur ? cur.id : "", made = false;
+  const nt = $("newT"), typed = nid ? "" : nt.value.trim(), hint = $("newPdf"), hint0 = hint.textContent;
+  for (let i = 0; i < fs.length; i++) {
+    const f = fs[i]; fileBusy = { nid, text: "넣는 중" + (fs.length > 1 ? " " + (i + 1) + "/" + fs.length : "") + " — " + clip(f.name, 30) };
+    if (cur && cur.id === nid) askRedraw(); else if (!nid) hint.textContent = " " + fileBusy.text;
+    let r;
+    try {
+      if (f.size > 80 * 1048576) r = { error: "80MB 보다 큰 PDF 는 넣을 수 없습니다" };
+      else {
+        const b64 = await readB64(f);
+        r = await api("/api/notes", nid ? { op: "file_add", id: nid, name: f.name, b64 } : { op: "file_new", name: f.name, b64, kind: "topic", title: typed.split("\n")[0].slice(0, 100), seed: typed.length > 100 || typed.indexOf("\n") > 0 ? typed : "" });
+      }
+    } catch (e) { r = { error: "서버 연결 실패" }; }
+    if (r.error) { errs.push((fs.length > 1 ? clip(f.name, 30) + ": " : "") + r.error); continue; }
+    if (r.same) errs.push("이미 넣은 PDF 입니다 — " + r.file.id + " 「" + clip(r.file.title, 40) + "」");
+    if (!nid) { nid = r.note.id; made = true; nt.value = ""; await loadList(); await openNote(nid); }
+    else if (cur && cur.id === nid) cur.files = r.note.files;
+  }
+  fileBusy = null; hint.textContent = hint0;
+  if (cur && cur.id === nid) { askRedraw(); if (!showIx) askFocus(); }
+  if (errs.length) fileMsg(errs.join(" · "));
+  if (nid && !made) renderListSoon();
 }
 /* 서재 읽기의 고른 값 — 이 브라우저에 기억한다(모델처럼 모든 주제에). 고른 적이 없으면 그 주제에 저장된 값(안 읽음)·기본(요약 읽기) */
 function readSel() { const v = lsGet("notes_read", ""); return (v === "auto" || v === "deep" || v === "off") ? v : (((cur && cur.opts || {}).read) === "off" ? "off" : "auto"); }
@@ -1453,12 +1526,24 @@ async function openNew(kind) {   /* 주제 또는 물음(분야를 배우려는 
   const t = $("newT").value.trim(); if (!t) { $("newT").focus(); return; }
   const r = await api("/api/notes", { op: "new", kind, title: t.split("\n")[0].slice(0, 100), seed: t.length > 100 || t.indexOf("\n") > 0 ? t : "" });
   if (r.error) { alert(r.error); return; }
-  $("newT").value = ""; await loadList(); await open(r.note.id); const a = $("askIn"); if (a) { if (kind === "ask" && t.length <= 100 && t.indexOf("\n") < 0) { a.value = draft = t; } a.focus(); }
+  $("newT").value = ""; await loadList(); await openNote(r.note.id); const a = $("askIn"); if (a) { if (kind === "ask" && t.length <= 100 && t.indexOf("\n") < 0) { a.value = draft = t; } a.focus(); }
 }
 $("newGo").onclick = () => openNew("topic");
 $("newT").addEventListener("keydown", e => { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); $("newGo").click(); } });
 $("hdrNew").onclick = () => { setView(true); $("index").scrollTop = 0; $("newT").focus(); };
 $("cardTg").onclick = () => setPanel(!panelOpen);
+$("pdfPick").onchange = () => { const fs = [...$("pdfPick").files]; $("pdfPick").value = ""; if (fs.length) addPdfs(fs); };
+(function pdfDrop() {   /* 창 아무 데나 떨어뜨리면 들어간다 — 막지 않으면 브라우저가 이 화면을 버리고 그 파일을 연다 */
+  const z = $("dropz"); let t = null;
+  const has = e => META.files && [...((e.dataTransfer || {}).types || [])].includes("Files"), off = () => { clearTimeout(t); z.hidden = true; };
+  window.addEventListener("dragover", e => {
+    if (!has(e)) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "copy";
+    z.textContent = !showIx && cur ? "놓으면 이 주제에 PDF 를 넣습니다" : "놓으면 이 PDF 로 새 주제를 엽니다"; z.hidden = false; clearTimeout(t); t = setTimeout(off, 500);
+  });
+  window.addEventListener("drop", e => { if (!has(e)) return; e.preventDefault(); off(); if (e.dataTransfer.files.length) addPdfs(e.dataTransfer.files); });
+  window.addEventListener("paste", e => { const fs = (e.clipboardData || {}).files; if (META.files && fs && [...fs].some(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf")) { e.preventDefault(); addPdfs(fs); } });   /* 탐색기에서 복사한 파일 */
+})();
 $("app").classList.toggle("nocard", !panelOpen); renderCardTg();
 document.addEventListener("visibilitychange", () => { if (!document.hidden && cur) refresh(); });
 applyFont();
@@ -1466,10 +1551,10 @@ applyFont();
   await loadList();
   if (URLP.get("new") === "1") {   // 공부의 「답하지 못한 것」·탐색 결과에서: ?new=1&title=…&text=…&from=study&fid=…&ftitle=…
     const r = await api("/api/notes", { op: "new", kind: URLP.get("kind") || "topic", title: URLP.get("title") || "", seed: URLP.get("text") || "", from: { kind: URLP.get("from") || "", id: URLP.get("fid") || "", title: URLP.get("ftitle") || "" } });
-    if (r.note) { await loadList(); await open(r.note.id); const a = $("askIn"); if (a) a.focus(); return; }
+    if (r.note) { await loadList(); await openNote(r.note.id); const a = $("askIn"); if (a) a.focus(); return; }
   }
   const want = URLP.get("id") || curId;
-  if (want && items.some(x => x.id === want)) await open(want); else { cur = null; renderMain(); renderCard(); }
+  if (want && items.some(x => x.id === want)) await openNote(want); else { cur = null; renderMain(); renderCard(); }
 })();
 </script>
 </body>

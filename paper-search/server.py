@@ -2614,7 +2614,23 @@ def claude_cancelled(job):
         return _CLAUDE_CANCELLED.pop(job, None) is not None
 
 
-def claude_run(prompt, timeout=600, model="opus", effort=None, tools=None, cwd=None, add_dirs=(), system=None, job=None, images=()):
+def _attach_blocks(attach):
+    """[(이름, 그림 경로)] → 첫 메시지에 넣을 조각들(이름 글 · 그림). 못 읽거나 4MB 를 넘는 것은 뺀다"""
+    import base64
+    out = []
+    for name, p in attach or ():
+        try:
+            if os.path.getsize(p) > 4000000:
+                continue
+            with open(p, "rb") as fh:
+                b = base64.b64encode(fh.read()).decode("ascii")
+        except OSError:
+            continue
+        out += [{"type": "text", "text": "[%s]" % name}, {"type": "image", "source": {"type": "base64", "media_type": "image/png" if p.lower().endswith(".png") else "image/jpeg", "data": b}}]
+    return out
+
+
+def claude_run(prompt, timeout=600, model="opus", effort=None, tools=None, cwd=None, add_dirs=(), system=None, job=None, images=(), attach=()):
     """claude -p 를 JSON 출력으로 불러 {text, model, turns, tok} 를 돌려준다 (실패하면 None, 이유는 claude_error()).
     tools: None = CLI 기본, "" = 도구 없이 글만, "Read,Grep,Glob" = 읽기만(작업 폴더 cwd 와 add_dirs 안에서만 — 미리 허락을 주지 않으므로 그 밖은 거절된다).
     system: 시스템 프롬프트로 줄 글(Claude Code 의 기본 시스템 프롬프트를 대신한다). 글자 하나까지 같은 시스템 프롬프트는 마지막으로 쓴 뒤 1시간 동안
@@ -2622,7 +2638,8 @@ def claude_run(prompt, timeout=600, model="opus", effort=None, tools=None, cwd=N
       (prompt 앞에 붙이면 캐시에 쓰기만 하고 다시 읽히지 않는다: 쓰는 값은 2배다. 재어 봄 2026-10-01)
     model 은 CLI 가 실제로 쓴 모델 이름 — 별칭 'opus' 가 어느 판을 가리키는지는 CLI 판에 달렸다. tok = {in: 읽은 토큰, cached: 그중 캐시에서 읽은 것}
     job: 이름을 주면 도는 동안 claude_cancel(job) 으로 끊을 수 있고, 끊기면 {cancelled: True, text: ""} 를 돌려준다(오류로 적지 않는다).
-    images: 그림 파일 경로들 — Claude 는 Read 도구로 읽으므로 여기서는 쓰지 않고, 엔진이 Codex 면 -i 로 첨부한다(그림 색인·수식 색인·도식)."""
+    images: 그림 파일 경로들 — Claude 는 Read 도구로 읽으므로 여기서는 쓰지 않고, 엔진이 Codex 면 -i 로 첨부한다(그림 색인·수식 색인·도식).
+    attach: [(이름, 그림 경로)] — 물음과 같은 메시지에 그림으로 붙인다(2026-12-30, 연구 노트에 넣은 PDF 의 쪽). Read 로 하나씩 열면 그때마다 문맥 전체를 다시 읽는다. Codex 는 images 로 받은 것을 본다."""
     if engine() == "codex":
         return codex_run(prompt, timeout=timeout, model=model, effort=effort, tools=tools, cwd=cwd, add_dirs=add_dirs, system=system, job=job, images=images)
     exe = find_claude()
@@ -2643,7 +2660,11 @@ def claude_run(prompt, timeout=600, model="opus", effort=None, tools=None, cwd=N
             with io.open(sysf, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(system)
             extra += ["--system-prompt-file", sysf]
-        rc, out, err = _claude_proc(args + extra, prompt.encode("utf-8"), timeout, kw, job)
+        data, pics = prompt.encode("utf-8"), _attach_blocks(attach)
+        if pics:      # 그림이 있으면 첫 메시지를 JSON 한 줄로 — 그림이 먼저, 물음이 뒤
+            extra += ["--input-format", "stream-json"]
+            data = (json.dumps({"type": "user", "message": {"role": "user", "content": pics + [{"type": "text", "text": prompt}]}}, ensure_ascii=False) + "\n").encode("utf-8")
+        rc, out, err = _claude_proc(args + extra, data, timeout, kw, job)
         if job and claude_cancelled(job):
             return {"cancelled": True, "text": ""}   # 「취소」 로 끊긴 호출
         if rc != 0 and extra and re.search(r"unknown option|unrecognized", (err + out).lower()) and "unrecognized_model" not in out:
@@ -2924,8 +2945,9 @@ def _span_text(sp):
     return t.translate(_SYMBOL_MAP)
 
 
-def pdf_blocks(name):
-    """페이지별 문단 목록. 각 문단 = {t, bbox, size, chars, in_fig, col} (읽기 순서로 정렬)"""
+def pdf_blocks(name, draw=True):
+    """페이지별 문단 목록. 각 문단 = {t, bbox, size, chars, in_fig, col} (읽기 순서로 정렬).
+    draw=False: 벡터 그림을 훑지 않는다 — in_fig 가 필요 없는 곳(연구 노트에 넣은 PDF)용. 등고선이 빽빽한 논문은 그것만 16초가 걸린다 (2026-12-30)"""
     try:
         import pymupdf as fitz   # PyMuPDF 1.24+ 의 새 이름 (옛 이름 fitz 는 경고를 찍음)
     except ImportError:
@@ -2938,7 +2960,7 @@ def pdf_blocks(name):
         d = page.get_text("dict")
         figs = [tuple(b["bbox"]) for b in d["blocks"] if b.get("type") == 1]   # 삽입된 그림
         try:
-            for dr in page.get_drawings():                                      # 벡터 그림(상자·화살표·그래프)
+            for dr in (page.get_drawings() if draw else ()):                    # 벡터 그림(상자·화살표·그래프)
                 r = dr.get("rect")
                 if r is not None and (r.x1 - r.x0) * (r.y1 - r.y0) > 900:
                     figs.append((r.x0, r.y0, r.x1, r.y1))
@@ -4740,7 +4762,7 @@ def paper_figs(name):
 # ---------- 연구 노트 (연구 주제를 놓고 Claude 와 토의 — 서재 전체·공부 장·탐색 기록·인용 이웃·원고를 알고 답한다. 사용자 2026-10-08) ----------
 import notes
 notes.init(sweep=True, BASE=BASE, ARCHIVE=ARCHIVE, GEN_DIR=GEN_DIR, TAGS_PATH=TAGS_PATH, load_json=load_json, save_json=save_json, claude_run=claude_run, claude_error=claude_error, claude_cancel=claude_cancel,
-           paper_line=ms._paper_line, ms_list=ms.list_ms, ms_load=ms.load_ms, ms_new=ms.new_ms, ms_save=ms.save_ms, study_list=study.list_studies, study_load=study._load, HIST_DIR=HIST_DIR, libnet_gaps=libnet_gaps, pref_abbrs=pref_file_abbrs)
+           paper_line=ms._paper_line, ms_list=ms.list_ms, ms_load=ms.load_ms, ms_new=ms.new_ms, ms_save=ms.save_ms, study_list=study.list_studies, study_load=study._load, HIST_DIR=HIST_DIR, libnet_gaps=libnet_gaps, pref_abbrs=pref_file_abbrs, pdf_blocks=pdf_blocks, fix_mu=fix_mu_glyphs)
 
 # ---------- 서재 문장 색인 (2026-11-09, 사용자: '데이터베이스 색인을 잘해놓으면 되는 거 아닌가. 주제 맞는 거만 찾음 되잖아') ----------
 # 서재 전체의 문장(공부가 쓰는 study._paper_sents)을 영어 토큰·한국어 두 글자 묶음으로 뒤집어 두고, 연구 노트가 물음마다 낱말이 맞는 문장 50개쯤을 물음에 붙인다(모델 호출 없음).

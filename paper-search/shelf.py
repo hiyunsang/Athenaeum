@@ -414,7 +414,7 @@ def _note_files(nt, name):
             "- 이 폴더의 파일: " + " · ".join(files),
             "- 이 주제에 글을 남길 때 첫 줄: `노트: %s`  (남기는 법은 맨 위 폴더의 `읽어보기.md`)" % name, ""]
     picks = [t for t in (notes._forest_text(nt.get("forest"), brief=True), notes._trees_text(nt.get("trees"), brief=True), notes._framing_text(nt.get("framing"), brief=True)) if t]
-    body = notes._md_card(nt)
+    body = notes._md_files(nt) + notes._md_card(nt)
     if picks:
         body += ["## 연구자가 고른 방향 (자세한 것은 계획.md)"] + picks + [""]
     if th and long_:
@@ -507,7 +507,7 @@ def _ms_files(doc, name):
         for m in sorted(memos, key=lambda m: m.get("t") or 0):
             t = m.get("t") or 0
             t = t / 1000.0 if t > 1e11 else t
-            L.append("## %s — %s" % (_day(t), "초록·머리부" if m.get("node") == "front" else (heads.get(m.get("node")) or "원고 전체")))
+            L.append("## %s — %s" % (_day(t), "원고 전체 논의" if m.get("scope") == "doc" else "초록·머리부" if m.get("node") == "front" else (heads.get(m.get("node")) or "원고 전체")))
             if m.get("quote"):
                 L.append("> 고른 글: " + _one(m["quote"], 500))
             if m.get("note"):
