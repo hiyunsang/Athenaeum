@@ -5069,6 +5069,8 @@ def ask_selection(doc, body):
                                                    "model": res.get("model") or "", "effort": res.get("effort") or "", "looked": bool(res.get("looked")), "whole": bool(res.get("whole")), "tok": res.get("tok"), "refs": res.get("refs") or [],
                                                    "rw": res.get("rewrites") or [], "cites": res.get("cites") or [], "altflow": res.get("altflow") or [], "unknown": res.get("unknown") or [], "ev": res.get("ev"), "stylus": res.get("stylus") or "",
                                                    "lib_refs": res.get("lib_refs") or {}, "libhits": res.get("libhits"), "read": res.get("read") or [], "selfcheck": res.get("selfcheck"), "lib_skip": res.get("lib_skip") or ""})
+                if res.get("choices"):      # 원고 전체 논의: 답 끝의 선택지 — 화면이 단추로 (2026-12-30)
+                    m["thread"][-1]["choices"] = res["choices"]
                 m["unread"] = True
         with _REV_LOCK:   # 기다리는 동안 저장된 글 위에 답만 얹는다
             fresh = load_ms(doc["id"]) or doc
@@ -5885,14 +5887,102 @@ def _ms_self_hint():
     return _MS_SELF_HINT["rx"]
 
 
+# ---------- 원고 전체 논의 (2026-12-30, 사용자: '원고에서도 좀 전체적으로 논의할 수 있는 기능 있으면 좋을 거 같은데') ----------
+# 「대화」 의 둘째 탭. 저장하는 곳(memos 의 scope "doc")과 '조각마다 반영' 은 글 옆 대화와 같고 답하는 법이 다르다: 지적 목록을 담은 JSON 이 아니라 연구 노트의 토의처럼
+# 보통 글로 답하고, 끝에 이어갈 방향('선택: ')을 둔다. 원고의 구절을 글자 그대로 큰따옴표로 옮기면 화면이 그 자리로 가는 링크로 만든다.
+_TALK_HIST = 24000      # 지난 대화를 넘기는 글자 수 — 글 옆 대화의 한도(여덟 번 · 1,500자씩)로는 긴 논의의 앞이 잘려, 이미 정한 것을 다시 묻는다
+_TALK_LONG = re.compile(r"자세히|상세히|전부|빠짐없이|모두|정리해|표로|목록으로|초안|길게", re.I)
+_TALK_WIDE = re.compile(r"검토|심사|흐름|논리|기여|새로움|저널|투고|겹치|빠진|짜임|구성|순서|전체|남은\s*일|한계|결론|서론", re.I)      # 원고 전체를 가리키는 두루뭉술한 말 — 서재를 찾을 낱말이 없으니 초록을 같이 준다
+_TALK_STYLE = re.compile(r"문장|문단|문체|표현|잘\s*읽|안\s*읽|읽기|글이|서술|어색|매끄|다듬|영어", re.I)
+_TALK_RULE = (
+    "[답하는 법]\n"
+    "당신은 이 논문의 선임 공저자입니다. 저자와 마주 앉아 이 원고를 놓고 논의하고 있습니다. 아래는 채워야 할 항목이 아니라, 같이 논문을 쓰는 사람으로서 어떻게 답하면 좋은지에 대한 설명입니다. 해당하지 않는 것은 그냥 지나치면 됩니다.\n\n"
+    "결론을 먼저 말하고 그 이유를 붙입니다. 답의 길이는 물음에 맞춥니다. 한 줄 물음에는 한두 문단이면 충분하고, '검토해 줘'나 '자세히'처럼 길게 청했을 때만 길게 씁니다. "
+    "길게 쓸 때도 항목 수를 채우려고 늘리지 않고, 논문의 당락이나 방향을 바꿀 만한 것부터 중요한 순서로 말합니다. 지난 답에서 한 말과 저자가 이미 아는 것은 되풀이하지 않습니다.\n\n"
+    "판단은 원고에 적힌 글로 합니다. 이 원고가 무엇을 주장하는지, 그 주장을 어느 결과가 받치는지, 서론에서 세운 물음에 결과와 결론이 답하는지를 보고 말합니다. 절끼리 어긋나거나 겹치는 곳이 물음과 닿으면 짚습니다. "
+    "원고에 없는 수치나 결과를 지어내지 않고, 원고에 없는 것은 없다고 말합니다. 듣기 좋은 말을 하지 않고, 고칠 것이 없으면 없다고 말합니다.\n\n"
+    "원고의 자리를 가리킬 때는 절 번호를 '3.2.1절'처럼 적고, 그 자리의 글을 큰따옴표로 옮깁니다. 큰따옴표 안에는 원고의 글자를 하나도 바꾸지 않고 열 자에서 서른 자쯤 그대로 옮깁니다. 화면이 그 글을 원고에서 찾아, 누르면 그 자리로 가게 합니다. "
+    "줄이거나 바꾼 말, 새로 제안하는 문장에는 큰따옴표를 쓰지 않고 「 」를 씁니다.\n\n"
+    "고칠 곳을 말할 때는 어느 절의 어느 문단을 무엇에서 무엇으로 바꿀지까지 말합니다. 저자는 답 아래의 단추로 그 제안을 문단마다의 고침으로 나눠 원고에 한 곳씩 넣습니다. 그래서 고친 글을 통째로 옮겨 적을 필요는 없고, 꼭 보여 줘야 할 한두 문장만 적습니다. "
+    "길이 여럿이면 어느 쪽을 권하는지, 왜 그런지, 그 길에서 무엇을 잃는지 말합니다. 원고 전체를 다시 써 달라고 하면, 절을 하나 정해 그 절 아래의 「이 절에 묻기」에서 청하면 된다고 말합니다.\n\n"
+    "방향은 저자가 정합니다. 작업 자료의 결정 파일과 이 대화에서 저자가 정한 것이 지금의 방향이고, 저자가 거절한 제안은 다시 꺼내지 않습니다. 저자가 당신의 말이 틀렸다고 하면 무엇이 틀렸는지 한 문장으로 인정하고, 저자가 세운 방향 안에서 다시 답합니다. "
+    "저자가 의문을 던지면('~아닌가', '어떻게 알지') 그것은 틀렸다는 선언이 아니라 물음입니다. '맞습니다'로 시작하지 말고 그 의문에 바로 답합니다. 동의하는 부분과 아닌 부분이 섞이면 나눠 말합니다. "
+    "앞에서 한 판단과 다른 판단을 하게 되면 그렇다고 밝히고 무엇이 바뀌었는지 말합니다.\n\n"
+    "논문은 (첫 저자 연도)로 가리킵니다. [서재에서 찾은 문장]과 [읽은 논문]에 있는 논문은 거기 적힌 만큼만 말하고, 찾은 문장을 근거로 쓴 문장 끝에는 ⟦L3 s45⟧처럼 거기 적힌 번호를 붙입니다. 화면이 그 번호를 원문과 번역으로 잇습니다. "
+    "거기 없이 기억으로만 보태는 문헌 이야기는 '서재 밖:'으로 시작하는 문단 하나에 모아 저자가 확인할 수 있게 하고, 확실하지 않은 저자나 연도는 지어내지 않습니다. 원고의 인용 번호 [n]은 원고의 그 인용을 가리킬 때만 씁니다.\n\n"
+    "저자는 답을 읽은 뒤 어디로 더 갈지를 직접 고릅니다. 그래서 확인이나 정정에 한두 문장으로 답한 경우가 아니면, 답의 맨 끝에 '선택: '으로 시작하는 줄을 두 개에서 네 개 적습니다. 한 줄에 하나씩, 저자가 직접 말하듯이 짧게(마흔 자 안쪽) 씁니다. "
+    "화면이 이 줄을 단추로 보여 주고, 저자가 하나를 누르면 그 말이 그대로 다음 물음이 됩니다. 이 답의 판단이 기대는 가장 약한 곳을 파 보는 것, 주장을 어느 쪽으로 세울지 정하는 것, 방금 말한 고침 가운데 하나를 문장까지 들어가 보는 것처럼 서로 종류가 다른 방향이 좋습니다. "
+    "'더 자세히'처럼 막연한 것은 적지 않습니다. 본문에서는 선택지를 소개하거나 되풀이하지 않습니다.\n\n"
+    "글은 사람에게 말하듯 자연스러운 한국어로, '~습니다'로 끝나는 높임말로 씁니다. 한 문장에는 한 가지만 담고 주어를 하나만 둡니다. 마크다운 제목, 굵게 표시, 표, 인사말, 칭찬은 쓰지 않습니다. "
+    "번호 목록은 정말 나란한 항목이 여럿일 때만 쓰고, 그때는 항목마다 줄을 바꿔 '① 머리말: 내용'처럼 적습니다. 내부 표시나 규칙 이름은 쓰지 않습니다.\n")
+
+
+def _talk_edits(x):
+    """그 답의 제안을 「조각마다 반영」 으로 나눈 것 가운데 저자가 넣은 곳과 건너뛴 곳 — 다음 답이 무엇이 이미 고쳐졌는지 알게"""
+    items = [e for e in ((x.get("edits") or {}).get("items") or []) if isinstance(e, dict)]
+    name = lambda e: "「%s」 %s" % (_norm_ws(e.get("heading"))[:30], ("문단 %s" % e.get("para")) if e.get("para") else "맨 앞")
+    done, skip = [name(e) for e in items if e.get("done")], [name(e) for e in items if e.get("skip") and not e.get("done")]
+    return ((("\n  (이 답의 제안 가운데 저자가 원고에 넣은 곳: %s)" % ", ".join(done[:8])) if done else "")
+            + (("\n  (저자가 넣지 않고 건너뛴 곳: %s)" % ", ".join(skip[:8])) if skip else ""))
+
+
+def _talk_hist(thread, clean):
+    """원고 전체 논의의 지난 대화 — 가까운 것부터 통째로 담고, 자리가 모자라면 더 앞의 것은 첫머리만. → 글(오래된 것부터)"""
+    lines, room = [], _TALK_HIST
+    for x in reversed(thread or []):
+        t = str(clean(x.get("text")) or "").strip()
+        if not t or x.get("quiet"):
+            continue
+        keep = 6000 if room > 9000 else 500
+        if len(t) > keep:
+            t = t[:keep].rstrip() + " …(뒤는 줄임)"
+        ln = "[%s] %s%s" % (("저자", t, "") if x.get("role") == "user" else ("Claude", t, _talk_edits(x)))
+        if len(ln) > room:
+            lines.append("(더 앞의 대화는 줄였습니다)")
+            break
+        room -= len(ln)
+        lines.append(ln)
+    return "\n\n".join(reversed(lines))
+
+
+def _talk_others(doc, memo_id, clean, n=6):
+    """이 원고에서 나눈 다른 대화(글 옆 대화 · 다른 논의)의 마지막 물음과 답의 첫머리, 최근 것부터 — 대화마다 따로 물으면 같은 일에 반대 판단을 낸다"""
+    rows = []
+    for m in doc.get("memos") or []:
+        if not isinstance(m, dict) or m.get("id") == memo_id:
+            continue
+        th = [x for x in m.get("thread") or [] if isinstance(x, dict) and not x.get("swap") and not x.get("quiet") and str(x.get("text") or "").strip()]
+        a = next((k for k in range(len(th) - 1, -1, -1) if th[k].get("role") == "claude"), -1)
+        q = next((th[k] for k in range(a - 1, -1, -1) if th[k].get("role") == "user"), None) if a > 0 else None
+        if q is None:
+            continue
+        where = "원고 전체" if m.get("scope") == "doc" else "초록" if m.get("node") == "front" else ((_rev_node(doc, m.get("node")) or {}).get("heading") or "")
+        rows.append((float(th[a].get("t") or m.get("t") or 0), "- %s%s · 물음: %s\n  답: %s" % (
+            _norm_ws(where)[:40], (" 의 「%s」" % _norm_ws(m.get("quote"))[:60]) if m.get("quote") else "", _norm_ws(clean(q.get("text")))[:200], _norm_ws(clean(th[a].get("text")))[:360])))
+    rows.sort(key=lambda r: -r[0])
+    return "\n".join(r[1] for r in rows[:n])
+
+
+def _talk_note(question, picked):
+    """물음 바로 뒤의 한 줄 — 규칙의 문단보다 이 한 줄이 세다(연구 노트에서 겪은 것)"""
+    q = (question or "").strip()
+    if picked:
+        return "(저자가 바로 앞 답 끝의 선택지 가운데 이것을 골랐습니다. 이 방향으로 답합니다. 두세 문단이면 됩니다. 답 끝에는 새 '선택: ' 줄을 둘에서 넷 적습니다.)"
+    if len(q) < 60 and not _MS_LONG_ASK.search(q):
+        return "(짧은 물음입니다. 한두 문단으로 짧게 답하고 멈춥니다. 묻지 않은 계산이나 지난 답의 정정을 덧붙이지 않습니다. 확인이나 정정이면 한두 문장으로 받고, 그럴 때는 선택 줄도 적지 않습니다. 그 밖에는 답 끝에 '선택: ' 줄을 둘에서 넷 적습니다.)"
+    return "(답의 맨 끝에 저자가 고를 '선택: ' 줄을 둘에서 넷 적습니다. 지난 답들에 그 줄이 없었더라도 이번 답부터 적습니다.%s)" % (
+        "" if _TALK_LONG.search(q) else " 길이는 2,000자 안쪽으로 하고, 더 따져 볼 것은 선택지로 남깁니다.")
+
+
 def _ask_selection(doc, body):
     """물음의 범위(scope): sel 고른 글 · para 그 문단(고른 글과 같은 길 — 대안이 문단 전체를 대체) · sec 그 절 전체 · doc 원고 전체.
-    절은 검토·물음, 그리고 저자가 다시 써 달라고 하면 조각(절·소절)마다 다시 쓴 글(rewrites). 원고 전체는 검토·물음만.
+    절은 검토·물음, 그리고 저자가 다시 써 달라고 하면 조각(절·소절)마다 다시 쓴 글(rewrites). 원고 전체는 논의 — 답이 JSON 이 아니라 보통 글이고 끝에 선택지(choices)가 있다(_TALK_RULE).
     서재를 찾아볼 때는 읽어서 확인한 논문을 글 속에 [@열쇠] 로 인용할 수 있다(cites) — 화면이 반영할 때 참고문헌 번호로 바꾼다."""
     quote = str(body.get("quote") or "").strip()
     question = str(body.get("question") or "").strip()
     scope = body.get("scope") if body.get("scope") in ("para", "sec", "doc") else "sel"
     wide = scope in ("sec", "doc")
+    talk = scope == "doc"
     if not question or (not quote and not wide):
         return {"error": "고른 글과 물을 말이 필요합니다"}
     nid = body.get("node")
@@ -5913,10 +6003,16 @@ def _ask_selection(doc, body):
                                     ("\n  (내놓은 대안: " + " / ".join(str(a)[:300] for a in m.get("alts") or []) + ")") if m.get("alts") else
                                     ("\n  (다시 쓴 글을 냈다: " + ", ".join(str(r.get("node")) for r in m.get("rw") or []) + ")") if m.get("rw") else "")
                      for m in (body.get("thread") or [])[-8:])
+    if talk:
+        hist = _talk_hist(body.get("thread"), unmark)
     hist = ("\n[지금까지의 대화]\n" + hist + "\n") if hist else ""
     # 같은 절에서 앞서 나눈 다른 대화 — 대화마다 따로 물으니 같은 물음에 3분 사이로 반대 판단을 낸 적이 있다(2026-11-19 의 Gupta 문단 길이)
     others = []
-    for m in sorted((x for x in doc.get("memos") or [] if x.get("id") != body.get("memo") and str(x.get("node")) == str(nid)), key=lambda x: -(x.get("t") or 0)):
+    if talk:
+        ot = _talk_others(doc, body.get("memo"), unmark)
+        if ot:
+            hist = "\n[이 원고에서 나눈 다른 대화 — 최근 것부터. 이번 답이 거기서 한 판단과 다르면, 다르다고 밝히고 무엇이 바뀌었는지 말합니다]\n" + ot + "\n" + hist
+    for m in () if talk else sorted((x for x in doc.get("memos") or [] if x.get("id") != body.get("memo") and str(x.get("node")) == str(nid)), key=lambda x: -(x.get("t") or 0)):
         last = next((x for x in reversed(m.get("thread") or []) if x.get("role") == "claude" and str(x.get("text") or "").strip()), None)
         q0 = next((str(x.get("text") or "") for x in m.get("thread") or [] if x.get("role") == "user"), "")
         if last and q0:
@@ -5965,7 +6061,7 @@ def _ask_selection(doc, body):
             + ("  [근거]를 써서 문단을 더하거나 받침을 달아 달라는 주문이면 근거에서 가져온 내용과 인용을 더해도 된다(근거가 말하는 데까지만).\n" if ev_item else "") +
             "- 다시 써 달라는 말이 없으면 REWRITE 를 내지 말고 지적만 한다.\n"
             "[이 범위의 조각 — id: 제목]\n%s\n") % plist) if pieces else "- 원고 전체를 통째로 다시 쓰지는 않는다. 다시 써 달라고 하면 절을 골라 달라고 답하라.\n"
-        prompt = (
+        prompt = "" if talk else (      # 원고 전체 논의의 글은 아래에서 짠다 — 서재 자료를 물음보다 앞에 두려고
             "당신은 기계가공·재료 분야 국제 저널 논문의 공저자이자 교정자다. 저자가 원고의 한 범위 전체를 놓고 묻거나, 검토를 부탁하거나, 다시 써 달라고 한다. 먼저 JSON 하나로 답하라:\n"
             "{\"answer\": \"한국어로\", \"alternatives\": [], \"cites\": []}\n"
             "규칙:\n"
@@ -6041,10 +6137,15 @@ def _ask_selection(doc, body):
     run = cfg.get("claude_run")
     lib_refs, papers, libinfo, readinfo, ntobj = {}, {}, None, [], None
     if lib_q and run:
-        lt, lib_refs, papers, libinfo, readinfo, ntobj = _sel_library(doc, question, quote or para[:1500], body.get("thread") or [], job)
+        near = quote or para[:1500]
+        if talk and len(question) < 90 and _TALK_WIDE.search(question):      # '심사자의 눈으로 검토해 줘' 에는 서재를 찾을 낱말이 없다 → 초록을 같이
+            near = str((doc.get("front") or {}).get("abstract") or "")[:1000]
+        lt, lib_refs, papers, libinfo, readinfo, ntobj = _sel_library(doc, question, near, body.get("thread") or [], job)
         if libinfo and libinfo.get("cancelled"):
             return {"cancelled": True, "error": "취소했습니다"}
-        if lt:
+        if lt and talk:
+            extra += ("\n\n" + lt + "\n(위의 문장과 요약은 물음의 낱말로 찾은 것이라 무관한 것도 섞여 있습니다. 물음에 문헌이 필요할 때만 맞는 것을 골라 쓰고, 위에 없는 서재 논문의 방법이나 결과를 아는 척하지 않습니다.)")
+        elif lt:
             extra += ("\n\n" + lt + "\n[서재 자료를 쓰는 법]\n"
                       "- 문헌 내용이 필요한 물음이면(인용이 그 주장의 근거로 맞는지, 어느 논문이 무엇을 했는지, 이미 한 연구가 있는지, 문헌을 달아 달라는 주문) 위의 문장과 요약을 근거로 답한다. "
                       "문장 다듬기·표현 물음이면 이 자료를 꺼내지 않는다.\n"
@@ -6060,6 +6161,11 @@ def _ask_selection(doc, body):
         extra += ("\n- 원고의 새로움·기여·주장의 세기·결론의 무게를 묻거나, 심사위원이 물을 만한 것을 묻는 물음이면 위의 [투고 저널 … 편집자가 말한 것]에 비추어 본다 — 그 기준을 (이름 해)와 함께 든다. "
                   "문장 다듬기에는 꺼내지 않는다.")
     full = pre + prompt + _size_note(question) + extra
+    if talk:      # 긴 자료가 먼저, 지난 대화와 물음이 뒤 — 물음 바로 뒤의 한 줄이 가장 세다
+        prev = next((x for x in reversed(body.get("thread") or []) if x.get("role") == "claude"), None) or {}
+        full = (pre + _TALK_RULE + ("\n" + _chat_style(doc, key, scope, "", bool(ev_item)) if _TALK_STYLE.search(question) else "") + extra
+                + "\n\n논문 제목: %s\n원고는 앞에 준 것입니다('그 뒤 바뀐 곳'이 있으면 그것이 지금 글입니다).\n%s\n[저자의 말]\n%s\n%s"
+                % (doc.get("title", ""), hist, question[:8000], _talk_note(question, question in (prev.get("choices") or []))))
     meta = {"model": "", "turns": 1}
     tok = {"in": 0, "cached": 0}
 
@@ -6067,7 +6173,7 @@ def _ask_selection(doc, body):
         for k in ("in", "cached"):
             tok[k] += int((t or {}).get(k) or 0)
     if run:
-        res = run(full, timeout=1500 if pieces else 900, model=model, effort=effort, tools="", system=system or None, job=job)
+        res = run(full, timeout=1500 if pieces or talk else 900, model=model, effort=effort, tools="", system=system or None, job=job)
         if (res or {}).get("cancelled"):
             return {"cancelled": True, "error": "취소했습니다"}
         raw = (res or {}).get("text", "")
@@ -6079,6 +6185,11 @@ def _ask_selection(doc, body):
         return {"error": "Claude 응답이 없습니다" + _why()}
 
     def parse(raw):
+        if talk:      # 원고 전체 논의 — 보통 글. 끝의 '선택: ' 줄만 떼어 낸다
+            import notes as _nt
+            t = re.sub(r"^```[a-z]*\n|\n```$", "", str(raw or "").strip()).strip()
+            t, picks = _nt._split_choices(t)
+            return {"answer": t, "alternatives": [], "choices": picks}, [], False, bool(t)
         # 다시 쓴 글은 JSON 밖에 온다 (긴 글·수식의 역슬래시를 JSON 에 넣으면 깨지기 쉽다)
         cut = raw.find("<<<REWRITE")
         head, rws, lost = (raw if cut < 0 else raw[:cut]), [], False
@@ -6104,7 +6215,7 @@ def _ask_selection(doc, body):
     if lib_q and run and ok and ntobj is not None:
         import notes as _nt
         fixed, nrefs, selfcheck = _nt._self_check(ntobj, question, raw, run, model, effort, system or None, job, start=len({k.split()[0] for k in lib_refs}),
-                                                  plan=_MS_SELF_PLAN, rule=_MS_SELF_RULE, hint=_ms_self_hint(), minlen=200)
+                                                  plan=None if talk else _MS_SELF_PLAN, rule=None if talk else _MS_SELF_RULE, hint=_ms_self_hint(), minlen=400 if talk else 200)
         if selfcheck and selfcheck.get("cancelled"):
             return {"cancelled": True, "error": "취소했습니다"}
         if selfcheck:
@@ -6161,7 +6272,7 @@ def _ask_selection(doc, body):
         answer = re.sub(r"\[@([LR]\d{1,2})(?:\s+[sx]\d{1,4})?\]", lambda mm: "(%s)" % paper_short(papers[mm.group(1)]) if papers.get(mm.group(1)) else "", answer)
         answer = _nt._lib_mark(answer)
         anchors = _nt._lib_anchors(lib_refs, answer)
-    return {"answer": answer, "alternatives": alts, "base": base if base != quote else "", "altflow": altflow if any(altflow) else [], "rewrites": rws, "cites": cites, "unknown": unknown,
+    return {"answer": answer, "alternatives": alts, "base": base if base != quote else "", "altflow": altflow if any(altflow) else [], "rewrites": rws, "cites": cites, "unknown": unknown, "choices": r.get("choices") or [],
             "ev": {"id": ev_item.get("id"), "topic": str(ev_item.get("topic") or "")[:80]} if ev_item else None, "stylus": STYLUS, "model": meta["model"], "effort": effort or "", "looked": bool(libinfo or readinfo), "whole": bool(whole), "tok": meta.get("tok"),
             "refs": [{"n": c["n"], "file": c["file"]} for c in cited], "lib_refs": anchors,
             "libhits": {k: libinfo.get(k) for k in ("n", "papers", "pick_sec") if libinfo.get(k) is not None} if libinfo else None,
