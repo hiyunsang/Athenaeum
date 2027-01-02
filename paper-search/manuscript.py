@@ -5821,6 +5821,8 @@ def chat_edits(doc, body):
     note = str(body.get("note") or "").strip()
     hist = "\n".join("[%s] %s" % ("저자" if m.get("role") == "user" else "Claude", str(m.get("text") or "")[:1200])
                      for m in th[:i][-6:] if not m.get("quiet") and not m.get("swap") and m.get("text"))
+    if memo.get("scope") == "doc":      # 전체 논의는 앞에서 정한 것이 많다 — 여섯 번 · 1,200자로 자르지 않고 논의할 때와 같이 준다 (2027-01-02)
+        hist = _talk_hist(th[:i], lambda t: re.sub(r"\s*⟦[^⟧]{0,80}⟧", "", str(t or "")))
     sample = " ".join(p for it in items for p in it[3])[:2000]
     lang_en = (doc.get("meta") or {}).get("lang") == "en" or sum(1 for ch in sample if ord(ch) < 128) > len(sample) * 0.8
     listing = "\n\n".join("== %s: %s ==\n%s" % (nid, head, "\n".join("[%d] %s" % (k + 1, p) for k, p in enumerate(paras))) for nid, head, _, paras in items)
@@ -6049,6 +6051,14 @@ _TALK_RULE = (
     "번호 목록은 정말 나란한 항목이 여럿일 때만 쓰고, 그때는 항목마다 줄을 바꿔 '① 머리말: 내용'처럼 적습니다. 내부 표시나 규칙 이름은 쓰지 않습니다.\n")
 
 
+_TALK_SEEN = (      # 글을 고치는 물음에 논의를 같이 줄 때의 머리말
+    "[이 원고 전체를 놓고 저자와 나눈 논의 — 오래된 것부터. 저자가 지금 원고를 어떻게 고치려는지가 여기 있다]\n"
+    "(쓰는 법: 뒤의 말이 앞의 말을 고친다. 저자가 정했거나 알려 준 것은 원고에 아직 없어도 따르고, 새로 쓰는 글이 그것과 어긋나지 않게 한다. "
+    "Claude 가 권하기만 하고 저자가 받지 않은 것은 정해진 것이 아니다 — 거기에 기대면 그렇다고 말한다. 논의에서 이 자리에 쓸 문장을 이미 써 두었으면 그 문장에서 출발하고, 비워 둔 자리 [ ] 는 지어내어 채우지 않는다. "
+    "저자가 이번에 시킨 것이 논의의 마지막 판단과 다르면 이번 말대로 하고, 논의에서는 어떻게 하기로 했었는지 한 문장으로 알린다. "
+    "논의를 따라 고쳤으면 저자에게 주는 설명(answer · note)에서 '전체 논의에서 정한 대로' 라고 무엇을 따랐는지 밝힌다. 이번 물음과 상관없는 논의는 꺼내지 않고, 묻지 않은 내용을 글에 더 넣지 않는다.)\n\n")
+
+
 def _talk_edits(x):
     """그 답의 제안을 「조각마다 반영」 으로 나눈 것 가운데 저자가 넣은 곳과 건너뛴 곳 — 다음 답이 무엇이 이미 고쳐졌는지 알게"""
     items = [e for e in ((x.get("edits") or {}).get("items") or []) if isinstance(e, dict)]
@@ -6058,23 +6068,68 @@ def _talk_edits(x):
             + (("\n  (저자가 넣지 않고 건너뛴 곳: %s)" % ", ".join(skip[:8])) if skip else ""))
 
 
-def _talk_hist(thread, clean):
-    """원고 전체 논의의 지난 대화 — 가까운 것부터 통째로 담고, 자리가 모자라면 더 앞의 것은 첫머리만. → 글(오래된 것부터)"""
-    lines, room = [], _TALK_HIST
-    for x in reversed(thread or []):
-        t = str(clean(x.get("text")) or "").strip()
-        if not t or x.get("quiet"):
-            continue
-        keep = 6000 if room > 9000 else 500
+def _talk_hist(thread, clean, room=_TALK_HIST, near=None):
+    """원고 전체 논의의 지난 대화를 room 자 안으로 → 글(오래된 것부터). 다 들어가면 통째로, 모자라면 값진 것부터 담는다:
+    마지막 여섯 말 → 저자가 한 말 모두 → 지금 고치는 절을 말한 답(near) → 나머지 답의 첫머리 → 나머지 답 통째로.
+    뒤에서부터 자르기만 하면 논의 앞쪽에서 정한 것과 써 둔 문장이, 정작 그 절을 고칠 때 잘려 나간다."""
+    rows = [x for x in thread or [] if isinstance(x, dict) and not x.get("quiet") and str(clean(x.get("text")) or "").strip()]
+    took, back = {}, range(len(rows) - 1, -1, -1)
+
+    def put(k, keep, cap=room):
+        t = str(clean(rows[k].get("text")) or "").strip()
         if len(t) > keep:
             t = t[:keep].rstrip() + " …(뒤는 줄임)"
-        ln = "[%s] %s%s" % (("저자", t, "") if x.get("role") == "user" else ("Claude", t, _talk_edits(x)))
-        if len(ln) > room:
-            lines.append("(더 앞의 대화는 줄였습니다)")
-            break
-        room -= len(ln)
-        lines.append(ln)
-    return "\n\n".join(reversed(lines))
+        t = "[%s] %s%s" % (("저자", t, "") if rows[k].get("role") == "user" else ("Claude", t, _talk_edits(rows[k])))
+        if len(t) > len(took.get(k, "")) and sum(len(v) + 2 for j, v in took.items() if j != k) + len(t) + 2 <= cap:
+            took[k] = t
+    for k in back[:6]:
+        put(k, 500)
+        put(k, 6000, room * 0.6)
+    for k in back:
+        if rows[k].get("role") == "user":
+            put(k, 500)
+    for k in back:
+        if near and near.search(str(rows[k].get("text") or "")):
+            put(k, 6000)
+    for keep in (500, 6000):
+        for k in back:
+            put(k, keep)
+    out, at = [], -1
+    for k in sorted(took):
+        if k > at + 1:
+            out.append("(더 앞의 대화는 줄였습니다)" if at < 0 else "(사이의 말은 줄였습니다)")
+        out.append(took[k])
+        at = k
+    return "\n\n".join(out)
+
+
+def _talk_near(doc, nid):
+    """그 절을 가리키는 말 — '3.2.1절' · '4장' · '부록 A' · '결론'. 제목의 번호와 이름에서 만든다"""
+    head = str((_rev_node(doc, nid) or {}).get("heading") or "")
+    num, app = re.match(r"\s*(\d+(?:\.\d+)*)", head), re.match(r"\s*(?:Appendix|부록)\s*([A-Z])", head)
+    rx = []
+    if num:      # 소절을 품은 절이면 소절도. 한 자리 번호는 '4장' · '4절' 로 적힌 것만(수치와 헷갈린다)
+        n = re.escape(num.group(1))
+        rx.append(r"(?<![\d.])%s(?:\.\d+)*(?![\d.]*\d)" % n if "." in num.group(1) else r"(?<![\d.])%s(?:\s*[장절]|\.\d)" % n)
+    if app:
+        rx.append(r"(?:부록|Appendix)\s*%s" % app.group(1))
+    rx += [ko for en, ko in (("abstract|초록", "초록"), ("introduction|서론", "서론"), ("conclusion|결론", "결론")) if re.search(en, head, re.I)]
+    return re.compile("|".join(rx)) if rx else None
+
+
+def _talk_all(doc, nid):
+    """글을 고치는 물음(고른 글 · 문단 · 절 · 심사 의견)에 같이 싣는 「전체 논의」 — 최근에 나눈 논의부터 2만 4천 자까지 (2027-01-02, 사용자: '전체논의해서 이야기한게, 글 수정할 때도 반영이 되나').
+    그전에는 글 옆 대화가 '같은 절의 대화' 만 같이 읽었고 논의는 머리부(front)에 매여 있어, 3.3절을 고칠 때 3.3절을 어떻게 짜기로 했는지 몰랐다."""
+    clean = lambda t: re.sub(r"\s*⟦[^⟧]{0,80}⟧", "", str(t or ""))      # 지난 답의 서재 번호는 그때 찾은 번호다
+    last = lambda m: max([float(x.get("t") or 0) for x in m["thread"] if isinstance(x, dict)] or [float(m.get("t") or 0)])
+    talks = [m for m in doc.get("memos") or [] if isinstance(m, dict) and m.get("scope") == "doc" and m.get("thread")]
+    near, room, out = _talk_near(doc, nid), _TALK_HIST, []
+    for m in sorted(talks, key=last, reverse=True):
+        t = _talk_hist(m["thread"], clean, room, near) if room > 1200 else ""
+        if t:
+            out.append("(%s 에 시작한 논의)\n%s" % (time.strftime("%Y-%m-%d", time.localtime(float(m.get("t") or last(m)))), t))
+            room -= len(out[-1]) + 2
+    return (_TALK_SEEN + "\n\n".join(reversed(out)) + "\n") if out else ""
 
 
 def _talk_others(doc, memo_id, clean, n=6):
@@ -6144,7 +6199,7 @@ def _ask_selection(doc, body):
         ot = _talk_others(doc, body.get("memo"), unmark)
         if ot:
             hist = "\n[이 원고에서 나눈 다른 대화 — 최근 것부터. 이번 답이 거기서 한 판단과 다르면, 다르다고 밝히고 무엇이 바뀌었는지 말합니다]\n" + ot + "\n" + hist
-    for m in () if talk else sorted((x for x in doc.get("memos") or [] if x.get("id") != body.get("memo") and str(x.get("node")) == str(nid)), key=lambda x: -(x.get("t") or 0)):
+    for m in () if talk else sorted((x for x in doc.get("memos") or [] if x.get("id") != body.get("memo") and str(x.get("node")) == str(nid) and x.get("scope") != "doc"), key=lambda x: -(x.get("t") or 0)):
         last = next((x for x in reversed(m.get("thread") or []) if x.get("role") == "claude" and str(x.get("text") or "").strip()), None)
         q0 = next((str(x.get("text") or "") for x in m.get("thread") or [] if x.get("role") == "user"), "")
         if last and q0:
@@ -6153,6 +6208,9 @@ def _ask_selection(doc, body):
             break
     if others:
         hist += "\n[같은 절에서 앞서 나눈 다른 대화 — 이번 답이 거기서 한 판단과 다르면, 다르다고 밝히고 무엇이 바뀌었는지 한 문장으로 말한다]\n" + "\n".join(others) + "\n"
+    if not talk:
+        seen = _talk_all(doc, nid)
+        hist = ("\n" + seen + hist) if seen else hist
     # 서재는 연구 노트와 같은 길로 (2026-11-27): 답하기 전에 서재 문장 색인에서 찾고, 관련 논문을 골라 요약을 읽는다. 파일을 하나씩 여는 도구(Grep·Read)는 쓰지 않는다 —
     # 그 길은 답 한 번에 토큰 36만(가운데값, 한 번은 180만)이 들고 몇 편 못 본 채 답했다. 표현만 다듬는 물음에는 찾지 않는다.
     lib_q = lib and not (_SEL_STYLE_ASK.search(question) and not _SEL_LIT_ASK.search(question))
@@ -7656,7 +7714,7 @@ def rev_discuss(doc, rid, iid, question=""):
         ask = ("지금까지의 논의를 이어서 아래 질문에 한국어로 답하라. 결론부터 짧게, 필요한 만큼만(대개 세 문단 안). 문장 예시가 필요하면 원고의 언어로 들어도 된다. "
                "제목 줄(#)과 표는 쓰지 말고 강조는 **굵게** 만.\n[질문]\n" + (question or "계속 논의해 주세요."))
     prompt = ("당신은 기계가공 분야 국제 저널 논문의 공저자로, 심사 의견에 어떻게 대응할지 저자와 함께 정한다. 솔직하고 구체적으로, 군말 없이. "
-              "심사위원이 틀렸다고 보면 그렇게 말하되 정중히 해명하는 길도 같이 보여라.\n\n" + _rev_context(doc, rnd, it) +
+              "심사위원이 틀렸다고 보면 그렇게 말하되 정중히 해명하는 길도 같이 보여라.\n\n" + _talk_all(doc, (it.get("nodes") or it.get("suggest") or [None])[0]) + "\n" + _rev_context(doc, rnd, it) +
               (("\n\n[지금까지의 논의]\n" + hist) if hist else "") + "\n\n" + ask)
     try:
         out = (cfg["claude"](_src(doc, it["text"][:3000] + " " + (it.get("plan") or "") + " " + (question or "")) + prompt, timeout=300) or "").strip()
@@ -7695,7 +7753,7 @@ def rev_propose(doc, rid, iid, nid, note=""):
         "- 저자가 정한 방침과 논의에서 정해진 방향이 있으면 그것을 따른다. 고칠 것이 이 절에 없으면 edits·inserts·deletes 를 비우고 note 에 이유를 적어라.\n%s\n"
         % ("영어 학술 문체" if lang_en else "한국어 학술 문체", "(DATA NEEDED: …)" if lang_en else "(데이터 필요: …)",
            "- 이 절은 초록이다. 저널의 단어 수 제한이 있으니 길이를 거의 늘리지 말고, 넣는 만큼 덜 중요한 말을 줄여라.\n" if nid == "front" else "")
-        + _rev_context(doc, rnd, dict(it, nodes=[]), 0).split("[원고 개요")[0]
+        + _talk_all(doc, nid) + "\n" + _rev_context(doc, rnd, dict(it, nodes=[]), 0).split("[원고 개요")[0]
         + "\n[절 %s: %s — 문단 번호]\n" % (nid, node.get("heading", "")) + "\n\n".join("[%d] %s" % (i + 1, p) for i, p in enumerate(paras))
         + (("\n\n[논의 요약]\n" + hist) if hist else "") + (("\n\n[추가 지시]\n" + note) if note else ""), timeout=400)
     if not isinstance(r, dict):
