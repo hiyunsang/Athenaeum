@@ -410,18 +410,50 @@ def emptied_paragraph(raw):
 _STORED = (".png", ".jpg", ".jpeg", ".gif", ".zip", ".mp4")
 
 
-def write_docx(src, out, document_xml):
-    """src 의 word/document.xml 만 바꾼 사본을 out 에 쓴다 (임시 파일에 쓴 뒤 바꿔치기). 워드가 out 을 열고 있으면 PermissionError."""
+def swap_picture(xml, rid, new_rid, w, h):
+    """문서에서 rid 의 그림 자리를 새 그림(new_rid)으로 (2027-01-02). 놓인 폭은 그대로, 높이는 새 그림의 비율로.
+    워드에서 잘라 쓴 것(srcRect)과 그림에 딸린 SVG 는 뗀다 — 두면 옛 그림의 자르기가 새 그림에 걸리거나 옛 SVG 가 보인다. → (xml, 바꾼 자리 수)"""
+    hit = [0]
+
+    def one(m):
+        d = m.group(0)
+        if 'r:embed="%s"' % rid not in d:
+            return d
+        d, n = re.subn(r'(<a:blip\b[^>]*?r:embed=")%s("[^>]*?)(?:/>|>.*?</a:blip>)' % re.escape(rid), lambda b: b.group(1) + new_rid + b.group(2) + "/>", d, flags=re.S)
+        if not n:
+            return m.group(0)
+        hit[0] += n
+        if d.count("<pic:pic") == 1:   # 여러 그림을 묶은 것이면 크기는 두고 그림만
+            d = re.sub(r"<a:srcRect\b[^>]*/>", "<a:srcRect/>", d)
+            ex = re.search(r'<wp:extent cx="(\d+)"', d)
+            if ex and w and h:
+                cx = int(ex.group(1)); cy = int(round(cx * float(h) / w))
+                d = re.sub(r'(<wp:extent cx="\d+" cy=")\d+"', lambda b: '%s%d"' % (b.group(1), cy), d, count=1)
+                d = re.sub(r'<a:ext cx="\d+" cy="\d+"', '<a:ext cx="%d" cy="%d"' % (cx, cy), d, count=1)
+        return d
+    return re.sub(r"<w:drawing>.*?</w:drawing>", one, xml, flags=re.S), hit[0]
+
+
+def write_docx(src, out, document_xml, media=None):
+    """src 의 word/document.xml 만 바꾼 사본을 out 에 쓴다 (임시 파일에 쓴 뒤 바꿔치기). 워드가 out 을 열고 있으면 PermissionError.
+    media = [(rid, word/media 안의 이름, PNG 파일 경로)] — 여기서 바꾼 그림을 새 부품으로 더한다(옛 그림 부품은 둔다)."""
+    rel = "".join('<Relationship Id="%s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/%s"/>' % (r, n) for r, n, _ in media or [])
     tmp = "%s.%d.tmp" % (out, os.getpid())
     try:
         with zipfile.ZipFile(src) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
             for it in zin.infolist():
                 data = document_xml.encode("utf-8") if it.filename == "word/document.xml" else zin.read(it.filename)
+                if rel and it.filename == "word/_rels/document.xml.rels":
+                    data = data.replace(b"</Relationships>", rel.encode("utf-8") + b"</Relationships>")
+                elif rel and it.filename == "[Content_Types].xml" and not re.search(rb'Extension="png"', data, re.I):
+                    data = re.sub(rb"(<Types\b[^>]*>)", rb'\1<Default Extension="png" ContentType="image/png"/>', data, count=1)
                 stored = it.filename.lower().endswith(_STORED) or it.compress_type == zipfile.ZIP_STORED
                 ni = zipfile.ZipInfo(it.filename, it.date_time)
                 ni.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
                 ni.external_attr = it.external_attr
                 zout.writestr(ni, data, compresslevel=None if stored else (6 if it.filename.endswith((".xml", ".rels")) else 1))
+            for _, n, fp in media or []:
+                zout.write(fp, "word/media/" + n, zipfile.ZIP_STORED)
         os.replace(tmp, out)
     finally:
         if os.path.exists(tmp):

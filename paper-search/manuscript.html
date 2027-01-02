@@ -191,6 +191,15 @@
   .fbig img { max-width: 100%; max-height: 66vh; object-fit: contain; display: block; }
   .fmeta { display: flex; gap: var(--s3); align-items: baseline; font-size: 12px; color: var(--text-3); margin: var(--s2) 0; flex-wrap: wrap; }
   .fmeta .ctl { margin-left: auto; padding: 0; }
+  .figin { border: 1px dashed var(--line-2); padding: var(--s3); margin: var(--s2) 0; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }   /* 가진 그림 넣기 · 바꾸기 */
+  .figin > img { display: block; max-width: 100%; max-height: 180px; background: #fff; margin-bottom: var(--s2); }
+  .figin .ctl { padding: var(--s1) 0 0; margin-left: -8px; }
+  .figpg { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--s2); margin: var(--s2) 0; }
+  .figpg button { background: #fff; border: 1px solid var(--line); padding: 2px; cursor: pointer; }
+  .figpg button:hover { border-color: var(--accent); }
+  .figpg img { width: 100%; height: 66px; object-fit: contain; display: block; }
+  .figpg span { display: block; font-size: 11px; color: #5c5c58; text-align: center; }
+  .figover { outline: 2px dashed var(--accent); outline-offset: -2px; }
   /* 처음 안내 */
   #guide { display: none; max-width: 760px; margin: 0 auto var(--s6); padding: 14px 18px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); font-size: 13px; line-height: 1.7; color: var(--text-2); }
   body.guide #guide { display: block; }
@@ -390,6 +399,7 @@
   <button class="btn" id="newMs">+ 새 원고</button>
   <button class="btn" id="importMs" title="워드(.docx) 원고를 가져와 개요·문단·그림·참고문헌·주석으로 나눕니다">워드 가져오기</button>
   <input type="file" id="importFile" accept=".docx" style="display:none">
+  <input type="file" id="figFile" accept=".png,.jpg,.jpeg,.tif,.tiff,.svg,.pdf,.bmp,.gif,.webp" multiple style="display:none">
   <select id="journalSel" title="투고 저널 (규격 점검·머리부 생성에 반영). 목록은 내 논문모음의 저널들"><option value="">저널 선택…</option><option value="JMPT">JMPT (Elsevier)</option></select>
   <span id="modeSeg"><button class="btn" data-m="para" onclick="setMode('para')" title="주장·근거 카드·초안·검토를 문단 하나씩">문단 모드</button><button class="btn" data-m="doc" onclick="setMode('doc')" title="전체 원고를 펼쳐 놓고 이어서 쓰기">원고 모드</button></span>
   <button class="btn" id="mathBtn" onclick="openMath()" title="수식 넣기·고치기 (Alt+=). 글 속에 $…$ 로 들어가고, 워드로 내보내면 워드 수식이 됩니다">수식</button>
@@ -460,7 +470,7 @@ async function api(path, body) { const r = await fetch(path, body ? { method: "P
 
 // ---------- 목록 / 문서 ----------
 async function loadList(selectId) {
-  list = (await api("/api/ms/list")).items || [];
+  const got = await api("/api/ms/list"); list = got.items || []; figCan = !!got.figfile;
   $("msSel").innerHTML = "<option value=''>원고 선택…</option>" + list.map(m => "<option value='" + m.id + "'>" + esc(m.title) + " · 카드 " + m.cards + "</option>").join("");
   // 열 원고: 주소의 ?id= → 마지막에 본 원고 → 가장 최근에 고친 원고 (빈 화면은 원고가 하나도 없을 때만)
   const urlId = new URLSearchParams(location.search).get("id");
@@ -1387,6 +1397,110 @@ function tabClick(name) {
 }
 switchTab(localStorage.getItem("ms_tab") in TAB_NAMES ? localStorage.getItem("ms_tab") : "cards");
 
+// ---------- 가진 그림 파일 넣기 · 바꾸기 (2027-01-02) ----------
+// 파일 고르기 · 끌어 놓기 · Ctrl+V(PowerPoint 에서 복사한 그림 · 캡처). 번호와 캡션은 그대로 두고, 바꾸기 전 그림은 f.prev 에 남아 되돌릴 수 있다
+let figCan = false;        /* 서버가 할 수 있나 — 화면이 먼저 새것이 되고 서버는 다시 켜야 바뀐다 */
+let figIn = null;          /* 열려 있는 넣기 칸 {to: 그림 id | "new" | "ask", at: "side" | "main", busy, msg, err, pages, token, name, file, url} */
+let figDone = null;        /* 방금 넣은 · 바꾼 그림 {id, text} */
+const figOne = id => ((doc && doc.figures) || []).find(f => f.id === id);
+const figDraw = () => { renderFigs(); if (doc && activeTab() === "figs") renderFigWorkspace(); };
+function figTake(r) {   /* 서버의 그림 목록을 받되, 그 사이 여기서 고친 캡션은 지킨다 */
+  const mine = Object.fromEntries((doc.figures || []).map(f => [f.id, f]));
+  doc.figures = r.figures.map(f => { const m = mine[f.id]; return m && (m.cap_t || 0) > (f.cap_t || 0) ? Object.assign({}, f, { caption: m.caption, caption_en: m.caption_en, cap_t: m.cap_t }) : f; });
+  doc.fig_gone = r.fig_gone || [];
+}
+function figFrom(p) {
+  const c = p.source || {};
+  return c.type === "claude" ? "말로 만든 도식" + ((c.history || []).length ? " · 수정 " + c.history.length + "회" : "") : c.type === "schematic" ? "빠른 틀(수치)" : c.type === "docx" ? "워드에서 가져옴" : c.type === "file" ? (c.file === "image.png" ? "붙여 넣은 그림" : "넣은 파일 " + esc(c.file || "")) + (c.page ? " " + c.page + "쪽" : "") : "";
+}
+function figFacts(f) {   /* 크기 · 실었을 때의 해상도 · 어디서 왔나 */
+  return [f.w ? f.w + "×" + f.h + " px" : "", f.w && f.png && !f.svg ? "<span title='두 단 폭(190 mm)에 실었을 때. 한 단(90 mm)이면 두 배입니다'>190 mm 폭에서 " + Math.round(f.w / (190 / 25.4)) + " dpi</span>" : "", figFrom(f)].filter(Boolean).join(" · ");
+}
+function figGetHtml(f) {
+  const n = f.orig || f.png; if (!n) return "";
+  return "<a class='btn' href='/fig/" + encodeURIComponent(n) + "' download='Fig" + f.num + esc(n.slice(n.lastIndexOf("."))) + "' title='지금 들어 있는 그림 파일을 받습니다. 고친 뒤 「그림 바꾸기」 로 다시 넣으세요'>받기</a>";
+}
+const figDoneHtml = f => figDone && figDone.id === f.id ? "<div class='hint'>" + esc(figDone.text) + ((f.prev || []).length ? " <button class='act' data-back='" + f.id + "' data-k='" + (f.prev.length - 1) + "'>되돌리기</button>" : "") + "</div>" : "";
+function figPrevHtml(f) {
+  if (!(f.prev || []).length) return "";
+  const when = p => p.t ? new Date(p.t * 1000).toLocaleString("ko", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "처음";
+  return "<label class='f'>이전 그림 <span class='hint' style='font-weight:400'>누르면 그 그림으로 되돌립니다. 지금 그림도 여기에 남습니다</span></label><div class='fstrip'>" +
+    f.prev.map((p, i) => "<div class='fthumb' data-back='" + f.id + "' data-k='" + i + "' title='" + figFrom(p) + "'><img src='/fig/" + encodeURIComponent(p.png) + "'><div class='fn'>" + when(p) + "</div></div>").reverse().join("") + "</div>";
+}
+function figInHtml(to, at) {
+  const c = figIn; if (!c || c.to !== to || c.at !== at) return "";
+  const f = figOne(to); let h = "<div class='figin' data-to='" + esc(to) + "'>";
+  if (c.busy) h += esc(c.msg);
+  else if (to === "ask") h += (c.url ? "<img src='" + c.url + "'>" : "<b>" + esc(c.file.name) + "</b><br>") + "이 그림을 어디에 넣을까요?<div class='ctl'>" + (figOne(figView) ? "<button class='btn pri' data-ask='" + esc(figView) + "'>Fig. " + figOne(figView).num + " 을 이것으로 바꾸기</button>" : "") + "<button class='btn' data-ask='new'>새 그림으로 넣기</button><button class='btn' data-fincl>취소</button></div>";
+  else if (c.pages) h += esc(c.name) + "에서 " + (f ? "Fig. " + f.num + " 에" : "새 그림으로") + " 넣을 쪽을 고르세요. 둘레의 흰 여백은 잘라 냅니다.<div class='figpg'>" + c.pages.map(p => "<button data-pg='" + p.n + "'><img src='/fig/refs/" + encodeURIComponent(p.img) + "'><span>" + p.n + "쪽</span></button>").join("") + "</div><div class='ctl'><button class='btn' data-fincl>취소</button></div>";
+  else h += (f ? "Fig. " + f.num + " 자리에 넣을 그림을" : "새 그림을") + " 여기에 끌어 놓거나 <b>Ctrl+V</b> 로 붙여 넣으세요.<div class='hint'>PNG · JPG · TIFF · SVG · PDF. PowerPoint 의 그림은 골라서 복사(Ctrl+C)하면 됩니다." + (f ? " 번호와 캡션은 그대로입니다." : "") + "</div><div class='ctl'><button class='btn pri' data-pick>파일 고르기</button><button class='btn' data-fincl>닫기</button></div>";
+  if (c.err) h += "<div style='color:var(--amber)'>⚠ " + esc(c.err) + "</div>";
+  return h + "</div>";
+}
+const figB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => no(r.error); r.readAsDataURL(f); });
+async function figSend(file, to, at, page) {   /* 그림 한 장을 to(그림 id | "new")에. PDF 가 여러 쪽이면 쪽을 고르게 하고, 고른 쪽(page)으로 다시 온다 */
+  if (!doc || (figIn && figIn.busy)) return null;
+  const id = doc.id, old = figIn || {}, bad = !file ? "" : /\.pptx?$/i.test(file.name) ? "PowerPoint 파일은 그대로 넣을 수 없습니다 — PowerPoint 에서 그림을 골라 복사(Ctrl+C)한 뒤 여기서 Ctrl+V 하거나, PDF 로 저장해 그 PDF 를 넣어 주세요." : file.size > 150 * 1048576 ? "150 MB 가 넘는 파일입니다 — 그림만 따로 저장해 넣어 주세요." : "";
+  const stop = err => { figIn = { to, at, err, pages: page ? old.pages : null, token: old.token, name: old.name }; figDraw(); return null; };
+  figDone = null;
+  if (bad) return stop(bad);
+  figIn = { to, at, busy: true, msg: page ? page + "쪽을 그림으로 만드는 중…" : /pdf$/i.test(file.type || file.name) ? "PDF 를 읽는 중…" : "그림을 넣는 중…" }; figDraw();
+  await saveNow();   /* 적고 있던 캡션부터 저장한다 — 곧 서버의 그림 목록을 받아 온다 */
+  let r;
+  try { r = await api("/api/ms/figure/file", Object.assign({ id, fig: to === "new" ? null : to }, page ? { token: old.token, page, name: old.name } : { name: file.name, b64: await figB64(file) })); } catch (e) { r = { error: "서버에 닿지 못했습니다" }; }
+  if (!doc || doc.id !== id) { figIn = null; return null; }   /* 기다리는 사이 다른 원고를 열었다 */
+  if (!r || r.error) return stop((r && r.error) || "넣지 못했습니다");
+  if (r.pages) { figIn = { to, at, pages: r.pages, token: r.token, name: r.name }; figDraw(); return r; }
+  figTake(r); figView = r.fig; figIn = null;
+  figDone = { id: r.fig, text: to === "new" ? "Fig. " + r.num + " 으로 넣었습니다. 캡션을 적어 주세요." : "그림을 바꿨습니다." };
+  figDraw(); wsSchedule(); return r;
+}
+async function figMany(files, to, at) {   /* 새 그림은 여러 장을 한꺼번에, 바꾸기는 한 장만 */
+  for (const f of to === "new" ? files : files.slice(0, 1)) { const r = await figSend(f, to, at); if (!r || r.pages) break; }
+}
+async function figBack(fid, i) {
+  await saveNow();
+  const r = await api("/api/ms/figure/meta", { id: doc.id, op: "back", fig: fid, k: i }); if (r.error) { alert("⚠ " + r.error); return; }
+  figTake(r); figView = fid; figIn = null; figDone = { id: fid, text: "그 그림으로 되돌렸습니다." }; figDraw(); wsSchedule();
+}
+function figOpen(to, at) { figDone = null; figIn = figIn && figIn.to === to && figIn.at === at && !figIn.busy ? null : { to, at }; figDraw(); const b = document.querySelector(".figin"); if (b) b.scrollIntoView({ block: "nearest" }); }
+function figAsk(file) {
+  figDone = null; figIn = { to: "ask", at: "side", file, url: /^image\/(png|jpeg|gif|webp|bmp|svg)/.test(file.type) ? URL.createObjectURL(file) : "" };
+  figDraw(); $("tab-figs").querySelector(".figin").scrollIntoView({ block: "nearest" });
+}
+function figWire(root, at) {
+  const on = (q, fn) => root.querySelectorAll(q).forEach(b => b.onclick = e => { e.stopPropagation(); fn(b); });
+  on("[data-swap]", b => figOpen(b.dataset.swap, at));
+  on("[data-pick]", () => $("figFile").click());
+  on("[data-fincl]", () => { figIn = null; figDraw(); });
+  on("[data-pg]", b => figSend(null, figIn.to, figIn.at, +b.dataset.pg));
+  on("[data-ask]", b => { const f = figIn.file; figIn = null; figSend(f, b.dataset.ask, "side"); });
+  on("[data-back]", b => figBack(b.dataset.back, +b.dataset.k));
+  on("[data-prev]", b => { figView = b.dataset.prev; renderFigWorkspace(); });
+}
+$("figFile").onchange = () => { const fs = [...$("figFile").files]; $("figFile").value = ""; if (fs.length && figIn) figMany(fs, figIn.to, figIn.at); };
+const figLive = () => doc && figCan && activeTab() === "figs";
+const figSpot = el => el && el.closest ? el.closest("#tab-figs .fig[data-f], .fbig[data-f], .figin[data-to]") || el.closest("#tab-figs") : null;
+const figMark = b => { document.querySelectorAll(".figover").forEach(x => x !== b && x.classList.remove("figover")); if (b) b.classList.add("figover"); };
+window.addEventListener("dragover", e => {
+  if (!figLive() || ![...(e.dataTransfer.types || [])].includes("Files")) return;
+  const b = figSpot(e.target); e.preventDefault(); e.dataTransfer.dropEffect = b ? "copy" : "none"; figMark(b);
+});
+window.addEventListener("dragleave", e => { if (!e.relatedTarget) figMark(null); });
+window.addEventListener("drop", e => {
+  const fs = [...(e.dataTransfer.files || [])]; if (!figLive() || !fs.length) return;
+  e.preventDefault(); figMark(null);
+  const b = figSpot(e.target); if (!b) return;
+  const to = b.dataset.f || (b.dataset.to !== "ask" && b.dataset.to) || (fs.length > 1 ? "new" : "");
+  if (to) figMany(fs, to, b.closest("#tab-figs") ? "side" : "main"); else figAsk(fs[0]);
+});
+document.addEventListener("paste", e => {
+  const c = e.clipboardData, f = c && [...c.items].filter(i => i.kind === "file").map(i => i.getAsFile()).filter(Boolean)[0];
+  if (!figLive() || !f || (/^(INPUT|TEXTAREA)$/.test(e.target.tagName || "") && c.types.includes("text/plain"))) return;   /* 글 칸에 글을 붙이는 것은 그대로 */
+  e.preventDefault();
+  if (figIn && figIn.to !== "ask") figMany([f], figIn.to, figIn.at); else figAsk(f);
+});
+
 // ---------- 그림 작업대 (가운데 넓은 영역) ----------
 let figView = null;
 async function refineFigure(figId, feedback, host) {
@@ -1404,21 +1518,23 @@ function renderFigWorkspace() {
   const figs = doc.figures || [];
   if (!figs.some(f => f.id === figView)) figView = (figs[0] || {}).id || null;
   const f = figs.find(x => x.id === figView);
-  ed.innerHTML = "<h2 class='title'>" + esc(doc.title) + "</h2><div class='crumb'>그림 작업대 · " + figs.length + "장 <span class='hint'>· 새 그림은 위의 「그림 만들기」 에서 · 썸네일을 눌러 고릅니다</span></div>" +
+  ed.innerHTML = "<h2 class='title'>" + esc(doc.title) + "</h2><div class='crumb'>그림 작업대 · " + figs.length + "장 <span class='hint'>· 썸네일을 눌러 고릅니다" + (figCan ? " · 파일을 그림 위에 끌어 놓으면 바뀝니다" : "") + "</span></div>" +
     "<div class='fstrip'>" + figs.map(x => "<div class='fthumb" + (x.id === figView ? " sel" : "") + "' data-fv='" + x.id + "'>" + (x.png ? "<img src='/fig/" + x.png + "?t=" + (x.t || 0) + "'>" : "<div style='height:64px;border:1px solid var(--line)'></div>") + "<div class='fn'>Fig. " + x.num + "</div></div>").join("") + "</div>" +
-    (!f ? "<div class='hint'>그림이 없습니다. 위의 「그림 만들기」 로 시작하거나 워드에서 가져오세요.</div>" :
-      "<div class='fbig'>" + (f.png ? "<img src='/fig/" + f.png + "?t=" + (f.t || 0) + "'>" : "<div class='hint'>이미지 없음</div>") + "</div>" +
-      "<div class='fmeta'><b>Fig. " + f.num + "</b>" + (f.w ? "<span>" + f.w + "×" + f.h + " px</span>" : "") + "<span>" + (f.source && f.source.type === "claude" ? "말로 만든 도식" + ((f.source.history || []).length ? " · 수정 " + f.source.history.length + "회" : "") : f.source && f.source.type === "schematic" ? "빠른 틀(수치)" : f.source && f.source.type === "docx" ? "워드에서 가져옴" : "") + "</span>" +
-      "<div class='ctl'>" + (f.svg ? "<button class='btn pri' id='wPpt' title='PowerPoint 파일로 받습니다 — 그림 한 장이 아니라 도형·선·글상자를 하나씩 고칠 수 있습니다'>PPT 받기</button><a class='btn' href='/fig/" + f.svg + "' target='_blank'>SVG 열기</a>" : "") + "<button class='btn' id='wHi'>고해상도 PNG</button>" + (f.source && f.source.type === "claude" ? "<button class='btn' id='wCode'>코드 보기</button>" : "") + "<button class='btn warn' id='wDel'>삭제</button></div></div>" +
+    (!f ? "<div class='hint'>그림이 없습니다. 오른쪽의 「파일에서 넣기」 로 가진 그림을 넣거나, 「그림 만들기」 로 그리거나, 워드에서 가져오세요.</div>" :
+      "<div class='fbig' data-f='" + f.id + "'>" + (f.png ? "<img src='/fig/" + f.png + "?t=" + (f.t || 0) + "'>" : "<div class='hint'>이미지 없음</div>") + "</div>" +
+      "<div class='fmeta'><b>Fig. " + f.num + "</b>" + "<span>" + figFacts(f) + "</span>" +
+      "<div class='ctl'>" + (figCan ? "<button class='btn" + (f.svg ? "" : " pri") + "' data-swap='" + f.id + "'>그림 바꾸기</button>" : "") + (f.svg ? "<button class='btn pri' id='wPpt' title='PowerPoint 파일로 받습니다 — 그림 한 장이 아니라 도형·선·글상자를 하나씩 고칠 수 있습니다'>PPT 받기</button><a class='btn' href='/fig/" + f.svg + "' target='_blank'>SVG 열기</a>" : "") + (f.svg ? "<button class='btn' id='wHi'>고해상도 PNG</button>" : figGetHtml(f)) + (f.source && f.source.type === "claude" ? "<button class='btn' id='wCode'>코드 보기</button>" : "") + "<button class='btn warn' id='wDel'>삭제</button></div></div>" + figDoneHtml(f) + figInHtml(f.id, "main") + figPrevHtml(f) +
       "<label class='f'>캡션 (한국어)</label><textarea id='wCap' rows='2'>" + esc(f.caption || "") + "</textarea>" +
       "<label class='f'>Caption (English)</label><textarea id='wCapEn' rows='2' style='font-family:var(--font-serif)'>" + esc(f.caption_en || "") + "</textarea>" +
       (f.source && f.source.type === "claude" ? "<label class='f'>수정 요청 <span class='hint' style='font-weight:400'>말로 쓰면 코드를 고쳐 다시 그립니다 (~1분)</span></label><textarea id='wFb' rows='3' placeholder='예: 화살표를 더 굵게, 라벨을 영어로, 칩을 더 길게, 공구를 오른쏙으로'></textarea>" +
         "<div class='ctl' style='padding:6px 0;margin-left:-8px'><button class='btn pri' id='wRefine'>이렇게 고쳐 줘</button></div><div id='wProg'></div><pre id='wCodeBox' style='display:none;font-size:11px;white-space:pre-wrap;max-height:300px;overflow:auto;background:var(--bg);padding:8px'>" + esc(f.source.script || "") + "</pre>" : ""));
   ed.querySelectorAll("[data-fv]").forEach(t => t.onclick = () => { figView = t.dataset.fv; renderFigWorkspace(); });
+  figWire(ed, "main");
+  const on = ed.querySelector(".fthumb.sel"); if (on) on.parentElement.scrollLeft = on.offsetLeft - on.parentElement.offsetLeft - 100;   /* 고른 그림이 띠에서 보이게 */
   if (!f) return;
   $("wCap").oninput = () => { f.caption = $("wCap").value; f.cap_t = Date.now() / 1000; save(); };
   $("wCapEn").oninput = () => { f.caption_en = $("wCapEn").value; f.cap_t = Date.now() / 1000; save(); };
-  $("wHi").onclick = async () => { $("wHi").textContent = "렌더 중…"; const r = await api("/api/ms/figure/export", { id: doc.id, fig: f.id, scale: 3 }); $("wHi").textContent = "고해상도 PNG"; alert(r.error ? "⚠ " + r.error : "저장됨:\n" + r.path); };
+  if ($("wHi")) $("wHi").onclick = async () => { $("wHi").textContent = "렌더 중…"; const r = await api("/api/ms/figure/export", { id: doc.id, fig: f.id, scale: 3 }); $("wHi").textContent = "고해상도 PNG"; alert(r.error ? "⚠ " + r.error : "저장됨:\n" + r.path); };
   $("wDel").onclick = () => { if (!confirm("Fig. " + f.num + " 삭제?")) return; doc.fig_gone = (doc.fig_gone || []).concat(f.id); doc.figures = doc.figures.filter(x => x.id !== f.id); doc.figures.forEach((x, i) => x.num = i + 1); save(true); figView = null; renderFigs(); renderFigWorkspace(); };
   if ($("wPpt")) $("wPpt").onclick = () => figPptGet(f, $("wPpt"), ed.querySelector(".fmeta"));
   const wc = $("wCode"); if (wc) wc.onclick = () => { const b = $("wCodeBox"); b.style.display = b.style.display === "none" ? "block" : "none"; };
@@ -1678,7 +1794,7 @@ function figForm(p) {
 }
 function readForm(root) { const p = {}; root.querySelectorAll("[name]").forEach(i => p[i.name] = i.type === "checkbox" ? i.checked : i.value); return p; }
 function sel(id, label, opts, val) { return "<label>" + label + "<select id='" + id + "'>" + opts.map(([v, t]) => "<option value='" + v + "'" + (v === val ? " selected" : "") + ">" + t + "</option>").join("") + "</select></label>"; }
-/* ---- 그림: 새로 만드는 것은 「그림 만들기」 창(/figure)에서 (2026-11-19). 여기는 목록·캡션·말로 고치기·PPT 받기 ---- */
+/* ---- 그림: 새로 그리는 것은 「그림 만들기」 창(/figure)에서 (2026-11-19). 여기는 목록·캡션·말로 고치기·PPT 받기·가진 파일 넣기와 바꾸기(2027-01-02) ---- */
 function openFigStudio() { if (!doc) return; const w = window.open("/figure?id=" + encodeURIComponent(doc.id), "athenaeum_fig", "width=1440,height=920"); if (w) w.focus(); }
 async function figsSync(force) {   /* 다른 창(그림 만들기)이 만든·고친·지운 그림을 받아 온다 — 원고를 통째로 다시 읽지 않는다(쓰던 글을 잃지 않게) */
   if (!doc) return false;
@@ -1712,15 +1828,14 @@ function renderFigs() {
   if (!doc) { el.innerHTML = ""; return; }
   const cur_p = (window._figParams || {});
   const gs = window._gSpec || {};
-  el.innerHTML = "<div class='sec'>그림 " + doc.figures.length + "개</div>" +
+  el.innerHTML = "<div class='sec'>그림 " + doc.figures.length + "개<span>" + (figCan ? "<button class='act' id='figAdd' title='가진 그림 파일(PNG · JPG · TIFF · SVG · PDF)이나 복사한 그림을 새 그림으로 넣습니다'>파일에서 넣기</button>" : "") + "<button class='act' id='gOpen' title='글을 바탕으로 구도와 그림체를 골라 새로 그립니다. 따로 창이 열립니다'>그림 만들기</button></span></div>" +
+    figInHtml("ask", "side") + figInHtml("new", "side") +
     doc.figures.map(f => "<div class='fig' data-f='" + f.id + "'>" + (f.png ? "<img src='/fig/" + f.png + "?t=" + (f.t || 0) + "'>" : "<div class='hint'>이미지 없음</div>") +
       "<div class='cap'><b>Fig. " + f.num + "</b> <input class='inl' data-cap='" + f.id + "' value='" + esc(f.caption) + "' placeholder='캡션(한국어)'></div>" +
       "<div class='cap'><input class='inl' data-capen='" + f.id + "' value='" + esc(f.caption_en) + "' placeholder='Caption (English)'></div>" +
       (f.source && f.source.type === "claude" ? "<div class='cap'><textarea data-fb='" + f.id + "' rows='2' style='font-size:12px;margin-top:4px' placeholder='수정 요청 (예: 화살표를 더 굵게, 라벨을 영어로, 칩을 더 길게)'></textarea>" +
         "<div class='ctl' style='padding:2px 0 0;margin-left:-8px'><button class='btn pri' data-refine='" + f.id + "'>이렇게 고쳐 줘</button>" + ((f.source.history || []).length ? "<span class='hint'>수정 " + f.source.history.length + "회</span>" : "") + "<button class='btn' data-code='" + f.id + "'>코드 보기</button></div><pre data-codebox='" + f.id + "' style='display:none;font-size:10.5px;white-space:pre-wrap;max-height:220px;overflow:auto;background:var(--bg);padding:6px'>" + esc(f.source.script || "") + "</pre></div>" : "") +
-      "<div class='ctl' style='padding:2px 0 0;margin-left:-8px'>" + (f.svg ? "<a class='btn' href='/fig/" + f.svg + "' target='_blank'>SVG</a><button class='btn' data-ppt='" + f.id + "' title='PowerPoint 파일로 받습니다 — 그림 한 장이 아니라 도형·선·글상자를 하나씩 고칠 수 있습니다'>PPT</button>" : "") + (f.source && f.source.type === "schematic" ? "<button class='btn' data-edit='" + f.id + "'>수치 수정</button>" : "") + "<button class='btn' data-hi='" + f.id + "'>고해상도 PNG</button><button class='btn' data-delf='" + f.id + "'>삭제</button></div>" + pptNote(f) + "</div>").join("") +
-    "<div class='sec'>새 그림</div><div class='hint' style='margin:-2px 0 6px'>글을 바탕으로 구도와 그림체를 골라 그립니다. 따로 창이 열립니다.</div>" +
-    "<div class='ctl' style='padding:2px 0 6px;margin-left:-8px'><button class='btn pri' id='gOpen'>그림 만들기 창 열기</button></div>" +
+      "<div class='ctl' style='padding:2px 0 0;margin-left:-8px'>" + (figCan ? "<button class='btn' data-swap='" + f.id + "' title='번호와 캡션은 그대로 두고 그림만 바꿉니다. 지금 그림은 되돌릴 수 있게 남습니다'>그림 바꾸기</button>" : "") + (f.svg ? "<a class='btn' href='/fig/" + f.svg + "' target='_blank'>SVG</a><button class='btn' data-ppt='" + f.id + "' title='PowerPoint 파일로 받습니다 — 그림 한 장이 아니라 도형·선·글상자를 하나씩 고칠 수 있습니다'>PPT</button>" : figGetHtml(f)) + (f.source && f.source.type === "schematic" ? "<button class='btn' data-edit='" + f.id + "'>수치 수정</button>" : "") + (f.svg ? "<button class='btn' data-hi='" + f.id + "'>고해상도 PNG</button>" : "") + ((f.prev || []).length ? "<button class='btn' data-prev='" + f.id + "' title='바꾸기 전 그림을 가운데에서 봅니다'>이전 그림 " + f.prev.length + "</button>" : "") + "<button class='btn' data-delf='" + f.id + "'>삭제</button></div>" + pptNote(f) + figDoneHtml(f) + figInHtml(f.id, "side") + "</div>").join("") +
     (cur_p._edit ? "<div class='sec'>빠른 틀 <span class='hint' style='font-weight:400'>선삭 변형 구역 (수치 폼)</span></div><div id='figform'>" + figForm(cur_p) + "</div>" +
     "<div class='ctl' style='padding:6px 0;margin-left:-8px'><button class='btn pri' id='figMake'>" + (cur_p._edit ? "이 수치로 다시 만들기" : "그림 만들기") + "</button><button class='btn' id='figPrev'>미리보기</button>" + (cur_p._edit ? "<button class='btn' id='figCancel'>취소</button>" : "") + "</div><div id='figprog'></div><div id='figprev'></div>" : "");
   el.querySelectorAll(".fig img").forEach(img => { img.style.cursor = "zoom-in"; img.title = "가운데 작업대에 크게 보기"; img.onclick = () => { figView = img.closest(".fig").dataset.f; renderFigWorkspace(); }; });
@@ -1730,7 +1845,7 @@ function renderFigs() {
   el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { const f = doc.figures.find(x => x.id === b.dataset.edit); window._figParams = Object.assign({}, (f.source || {}).params || {}, { _edit: f.id }); renderFigs(); });
   el.querySelectorAll("[data-hi]").forEach(b => b.onclick = async () => { b.textContent = "렌더 중…"; const r = await api("/api/ms/figure/export", { id: doc.id, fig: b.dataset.hi, scale: 3 }); b.textContent = "고해상도 PNG"; if (r.error) alert("⚠ " + r.error); else { alert("저장됨:\n" + r.path); } });
   const fc = $("figCancel"); if (fc) fc.onclick = () => { window._figParams = {}; renderFigs(); };
-  $("gOpen").onclick = openFigStudio;
+  $("gOpen").onclick = openFigStudio; if ($("figAdd")) $("figAdd").onclick = () => figOpen("new", "side"); figWire(el, "side");
   const genFigure = (figId, fb) => refineFigure(figId, fb, el.querySelector(".fig[data-f='" + figId + "']") || el);   /* 말로 고치기 */
   el.querySelectorAll("[data-refine]").forEach(b => b.onclick = () => { const fb = el.querySelector("textarea[data-fb='" + b.dataset.refine + "']").value.trim(); if (!fb) { alert("어떻게 고칠지 적어 주세요."); return; } genFigure(b.dataset.refine, fb); });
   el.querySelectorAll("[data-code]").forEach(b => b.onclick = () => { const pre = el.querySelector("pre[data-codebox='" + b.dataset.code + "']"); pre.style.display = pre.style.display === "none" ? "block" : "none"; });
@@ -3840,7 +3955,7 @@ function wsShow(r) {
 function wsMsgHtml(r) {
   if (!r) return "";
   if (r.error && !r.locked) return "<span style='color:var(--amber)'>⚠ " + esc(r.error) + "</span>";
-  const n = r.changed + r.inserted + r.deleted;
+  const n = r.changed + r.inserted + r.deleted + (r.pics || 0);
   let h = (r.locked ? "<span style='color:var(--amber)'>" + esc(r.error) + "</span><br>반영할 것: " : !r.ok ? (n ? "아직 반영 전 — 워드와 다른 곳: " : "워드와 같습니다 · ") : (n ? "반영됨 · " : "워드와 같습니다 · ")) +
     "고친 문단 " + r.changed + " · 새 문단 " + r.inserted + " · 지운 문단 " + r.deleted + (r.sec ? " (" + r.sec + "초)" : "");
   if (r.path) h += "<br><span class='hint'>" + esc(r.path) + "</span>";
@@ -3848,6 +3963,9 @@ function wsMsgHtml(r) {
   if (r.kept) h += "<br><span style='color:var(--amber)'>워드에서 이 사본을 고치셨습니다.</span> 고친 파일은 옆에 남겼습니다: " + esc(r.kept.split(/[\\/]/).pop()) + " — 사본은 가져온 원본과 여기 글로 매번 다시 만들기 때문에 워드에서 고친 것은 따라오지 않습니다. 살리려면 그 파일을 「워드 가져오기」로 이 원고에 덮어쓰세요.";
   if (r.fields) h += "<br><span style='color:var(--amber)'>고친 자리에 있던 인용·참조 필드 " + r.fields + "개는 일반 글자가 됐습니다 (EndNote·Zotero 연결이 끊김).</span>";
   if (r.tables) h += "<br>표 " + r.tables + "개는 글이 달라졌지만 워드의 표는 그대로 두었습니다 (표는 워드에서 고치세요).";
+  if (r.pics) h += "<br>여기서 바꾼 그림 " + r.pics + "장도 새 그림으로 " + (r.ok ? "넣었습니다." : "넣습니다.");
+  if ((r.pics_new || []).length) h += "<br>워드에 자리가 없는 새 그림(" + r.pics_new.map(x => "Fig. " + x).join(", ") + ")은 넣지 않았습니다. 워드에서 직접 놓아 주세요.";
+  if ((r.pics_miss || []).length) h += "<br>워드에서 자리를 찾지 못한 그림(" + r.pics_miss.map(x => "Fig. " + x).join(", ") + ")은 워드 것 그대로입니다.";
   if (r.skipped) h += "<br>글상자 안 등 손대기 어려운 문단 " + r.skipped + "개는 건너뛰었습니다.";
   if (r.cards) h += "<br>근거 카드 표시 [cN] " + r.cards + "개가 글자 그대로 들어갔습니다.";
   if ((r.word_only || []).length) h += "<br>워드에만 있는 절(여기서 지웠거나 제목이 크게 바뀜)은 그대로 두었습니다: " + r.word_only.map(esc).join(", ");

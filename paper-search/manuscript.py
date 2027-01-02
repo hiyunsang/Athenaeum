@@ -177,6 +177,8 @@ def import_docx(path, title=None, dry=False, trace=None):
         a = m.group(1)
         i = re.search(r'Id="([^"]+)"', a); t = re.search(r'Target="([^"]+)"', a)
         if i and t: rid2t[i.group(1)] = t.group(1)
+    if trace is not None:
+        trace["pics"] = [(i, t.lstrip("/") if t.startswith("/") else "word/" + t) for i, t in rid2t.items() if "media/" in t]
     bm = re.search(r"<w:body>(.*)</w:body>", docxml, re.S)
     body = bm.group(1) if bm else docxml
     tables_md, tables_xml, eq_md, eq_xml = [], [], [], []
@@ -822,9 +824,51 @@ def _sync_out(doc, log=None):
     return out
 
 
+def _pic_key(raw):
+    """그림의 알맹이 — 저장 방식이 달라도 같은 그림이면 같은 값 (가져올 때 PNG 로 다시 저장한다)"""
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(raw)) as im:
+            return "%dx%d:%s" % (im.size[0], im.size[1], hashlib.md5(im.convert("RGBA").tobytes()).hexdigest())
+    except Exception:
+        return hashlib.md5(raw).hexdigest()
+
+
+def _sync_pics(doc, tr, src):
+    """여기서 바꾼 그림의 자리를 워드에서 찾는다 (2027-01-02). 번호는 지우고 더하며 밀리므로 믿지 않고, 워드에서 온 그림(prev 에 남은 것)과
+    알맹이가 같은 그림을 찾는다. → (짝 [(그림, rid)], 자리를 못 찾은 번호들, 워드에 없던 새 그림의 번호들)"""
+    todo, miss, fresh = [], [], []
+    for f in doc.get("figures") or []:
+        if (f.get("source") or {}).get("type") == "docx" or not f.get("png") or not os.path.isfile(os.path.join(cfg["FIG_DIR"], f["png"])):
+            continue
+        old = next((p for p in f.get("prev") or [] if (p.get("source") or {}).get("type") == "docx" and p.get("png")), None)
+        if old is None:
+            fresh.append(f.get("num"))
+            continue
+        try:
+            todo.append((f, _pic_key(open(os.path.join(cfg["FIG_DIR"], old["png"]), "rb").read())))
+        except OSError:
+            miss.append(f.get("num"))
+    pairs = []
+    if todo:
+        import zipfile
+        where = {}
+        with zipfile.ZipFile(src) as z:
+            names = set(z.namelist())
+            for rid, part in tr.get("pics") or []:
+                if part in names:
+                    where.setdefault(_pic_key(z.read(part)), rid)
+        for f, k in todo:
+            if k in where:
+                pairs.append((f, where[k]))
+            else:
+                miss.append(f.get("num"))
+    return pairs, miss, fresh
+
+
 def sync_docx(doc, mark=False, check_only=False):
     """지금 원고의 글을 가져온 워드 파일 사본에 반영한다. 원본(가져오기 폴더의 파일)은 건드리지 않고 매번 거기서부터 다시 만든다 →
-    여러 번 돌려도 어긋남이 쌓이지 않는다. 반영하는 것: 본문 문단·절 제목·초록·제목·그림 캡션. 표·참고문헌·키워드는 워드 것 그대로."""
+    여러 번 돌려도 어긋남이 쌓이지 않는다. 반영하는 것: 본문 문단·절 제목·초록·제목·그림 캡션, 여기서 바꾼 그림. 표·참고문헌·키워드는 워드 것 그대로."""
     import xml.etree.ElementTree as ET
     src = doc.get("source_docx") or ""
     if not src or not os.path.isfile(src):
@@ -865,6 +909,8 @@ def sync_docx(doc, mark=False, check_only=False):
     res = {"changed": stat["edit"], "inserted": stat["insert"], "deleted": stat["delete"], "fields": fields, "tables": notes["tables"],
            "skipped": notes["skipped"], "word_only": notes["word_only"][:8], "new_nodes": notes["new_nodes"], "swallowed": notes["swallowed"], "path": out,
            "cards": len(re.findall(r"\[c\d+\]", " ".join(e.get("text") or "" for e in edits)))}
+    pics, res["pics_miss"], res["pics_new"] = _sync_pics(doc, tr, src)
+    res["pics"] = len(pics)
     if check_only:
         return res
     ops.sort(key=lambda o: (o[0], o[1], o[2]))
@@ -882,6 +928,13 @@ def sync_docx(doc, mark=False, check_only=False):
     docxml = tr["docxml"]
     bs, be = tr["body_span"]
     new_xml = docxml[:bs] + body + docxml[be:]
+    media = []
+    for k, (fg, rid) in enumerate(pics, 1):
+        new_xml, n = wordsync.swap_picture(new_xml, rid, "rIdAthFig%d" % k, fg.get("w"), fg.get("h"))
+        if n:
+            media.append(("rIdAthFig%d" % k, "ath_" + fg["png"], os.path.join(cfg["FIG_DIR"], fg["png"])))
+        else:
+            res["pics"] -= 1; res["pics_miss"].append(fg.get("num"))
     if "<m:oMath" in new_xml and "xmlns:m=" not in new_xml[:new_xml.find(">", new_xml.find("<w:document"))]:
         new_xml = new_xml.replace("<w:document ", '<w:document xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" ', 1)
     try:
@@ -896,7 +949,7 @@ def sync_docx(doc, mark=False, check_only=False):
     exists = os.path.isfile(out)
     # 지난번에 쓴 것과 같으면 다시 쓰지 않는다 (자동 반영이 기본 — 메모·카드만 바뀐 저장마다 큰 파일을 새로 쓰지 않게).
     # 그 사이 워드에서 사본을 고쳤더라도 여기 글이 그대로면 건드리지 않는다.
-    sig = hashlib.sha1((new_xml + "|%s|%d|%d" % (bool(mark), os.path.getsize(src), int(os.path.getmtime(src)))).encode("utf-8")).hexdigest()
+    sig = hashlib.sha1((new_xml + "|%s|%d|%d" % (bool(mark), os.path.getsize(src), int(os.path.getmtime(src))) + "".join("|" + m[1] for m in media)).encode("utf-8")).hexdigest()
     if exists and ent.get("sig") == sig:
         res.update(ok=True, same=True, t=ent.get("t") or time.time(), sec=round(time.time() - t0, 2))
         return res
@@ -915,7 +968,7 @@ def sync_docx(doc, mark=False, check_only=False):
             res["kept"] = "%s.워드에서_고친_것_%s.docx" % (out[:-5], time.strftime("%Y%m%d_%H%M%S"))
             shutil.copy2(out, res["kept"])
     try:
-        wordsync.write_docx(src, out, new_xml)
+        wordsync.write_docx(src, out, new_xml, media)
     except PermissionError:
         return locked
     log = _sync_log()   # 그 사이 다른 원고가 기록을 고쳤을 수 있다
@@ -2903,6 +2956,8 @@ def check_manuscript(doc):
         cap = f.get("caption_en") or f.get("caption")
         if not cap: issues.append({"type": "캡션 없음", "text": "Fig. %d 캡션이 비어 있음" % f["num"]})
         if not f.get("png") and not f.get("orig"): issues.append({"type": "그림 파일 없음", "text": "Fig. %d 이미지 파일이 없음" % f["num"]})
+    low = [(f["num"], int(f["w"] / (190 / 25.4))) for f in doc.get("figures", []) if f.get("png") and f.get("w") and not f.get("svg") and f["w"] / (190 / 25.4) < 299]
+    if low: issues.append({"type": "그림 해상도", "text": "두 단 폭(190 mm)에 실으면 300 dpi 가 안 되는 그림: %s — 한 단(90 mm)이면 두 배로 늘어납니다" % " · ".join("Fig. %d (%d)" % x for x in low)})
     # 참고문헌
     cited = set()
     for m in re.finditer(r"\[(\d+(?:\s*[–-]\s*\d+)?(?:\s*,\s*\d+(?:\s*[–-]\s*\d+)?)*)\]", body):
@@ -3399,6 +3454,14 @@ def fig_meta(body):
                 if "caption_en" in body:
                     fig["caption_en"] = str(body.get("caption_en") or "")[:2000]
                 fig["cap_t"] = time.time()
+            elif op == "back":   # 바꾸기 전 그림으로 — 지금 그림은 prev 에 남아 다시 돌아올 수 있다 (2027-01-02)
+                prev = list(fig.get("prev") or [])
+                k = int(body["k"]) if str(body.get("k", "")).isdigit() else len(prev) - 1
+                if not 0 <= k < len(prev):
+                    raise RuntimeError("이전 그림이 없습니다")
+                pic = prev.pop(k)
+                fig["prev"] = prev
+                _fig_swap(fig, pic)
             elif op == "delete":
                 doc["figures"] = figs = [f for f in figs if f.get("id") != fig["id"]]
                 doc["fig_gone"] = ((doc.get("fig_gone") or []) + [fig["id"]])[-300:]
@@ -3406,6 +3469,75 @@ def fig_meta(body):
                     f["num"] = i + 1
             save_ms(doc)
         return {"figures": figs, "fig_gone": doc.get("fig_gone") or [], "title": doc.get("title") or ""}
+
+
+# ---------- 연구자가 가진 그림 파일 넣기 · 바꾸기 (2027-01-02) ----------
+_FIG_PIC = ("png", "svg", "orig", "w", "h", "source", "pptx", "pptx_stats", "log", "t")   # 그림을 바꿀 때 함께 바뀌는 칸 — 번호 · 캡션은 그대로
+
+
+def _fig_swap(fig, pic):
+    """그림만 갈아 끼운다. 지금 그림은 prev 의 맨 뒤로 — 열 개까지, 워드에서 온 첫 그림은 지키기(워드 반영이 그것으로 자리를 찾는다)."""
+    old = {k: fig[k] for k in _FIG_PIC if k in fig}
+    prev = (fig.get("prev") or []) + ([old] if old.get("png") else [])
+    while len(prev) > 10:
+        prev.pop(1 if (prev[0].get("source") or {}).get("type") == "docx" else 0)
+    for k in _FIG_PIC:
+        fig.pop(k, None)
+    fig.update({k: v for k, v in pic.items() if k in _FIG_PIC})
+    fig["t"] = time.time()
+    if prev:
+        fig["prev"] = prev
+    else:
+        fig.pop("prev", None)
+
+
+def figure_file(body):
+    """연구자가 가진 그림 파일을 원고에 넣거나(fig 없음) 있는 그림을 바꾼다(fig = 그림 id). 사용자: '현재 그림파일들도 보고 수정할거는 다시 넣고'.
+    여러 쪽 PDF 는 쪽 그림만 돌려주고({token, pages}), 고른 page 를 들고 다시 온다. 파일 읽기는 잠금 밖에서, 원고에 얹을 때만 잠근다."""
+    import base64, random, figfile
+    mid = str(body.get("id") or "")
+    if not load_ms(mid):
+        raise RuntimeError("원고를 찾을 수 없습니다")
+    hold = os.path.join(cfg["FIG_DIR"], "refs")
+    name = os.path.basename(str(body.get("name") or "").replace("\\", "/"))[:120]
+    tok = os.path.basename(str(body.get("token") or ""))
+    if tok:
+        if not tok.startswith(mid + "_in_") or not os.path.isfile(os.path.join(hold, tok)):
+            raise RuntimeError("파일을 다시 넣어 주세요")
+        data = open(os.path.join(hold, tok), "rb").read()
+    else:
+        data = base64.b64decode(body.get("b64") or "")
+    if not data:
+        raise RuntimeError("빈 파일입니다")
+    ext = figfile.sniff(data, name)
+    figfile.check(ext)
+    base = "%s_in_%s%02d" % (mid, time.strftime("%Y%m%d%H%M%S"), random.randint(0, 99))
+    page = int(body.get("page") or 0)
+    if ext == ".pdf" and not page:
+        if figfile.page_count(data) > 1:
+            os.makedirs(hold, exist_ok=True)
+            with open(os.path.join(hold, base + ".pdf"), "wb") as f:
+                f.write(data)
+            return {"token": base + ".pdf", "pages": figfile.thumbs(data, hold, base), "name": name}
+        page = 1
+    pic = figfile.make(data, ext, cfg["FIG_DIR"], base, page, render_png)
+    pic["source"] = dict({"type": "file", "file": name}, **({"page": page} if tok else {}))
+    with _REV_LOCK:   # 읽는 몇 초 동안 원고 창이 쓴 글을 덮지 않게: 지금 파일에 그림만 얹는다
+        doc = load_ms(mid)
+        figs = doc.setdefault("figures", [])
+        if body.get("fig"):
+            fig = next((f for f in figs if f.get("id") == body["fig"]), None)
+            if not fig:
+                raise RuntimeError("그림을 찾을 수 없습니다")
+            _fig_swap(fig, pic)
+        else:
+            taken = [str(f.get("id")) for f in figs] + [str(x) for x in doc.get("fig_gone") or []] + list(_FIG_RESERVED.get(mid, ()))
+            n = max([int(m.group(1)) for m in (re.match(r"^f(\d+)$", t) for t in taken) if m] or [0]) + 1
+            fig = {"id": "f%d" % n, "num": len(figs) + 1, "caption": "", "caption_en": ""}
+            _fig_swap(fig, pic)
+            figs.append(fig)
+        save_ms(doc)
+    return {"fig": fig["id"], "num": fig.get("num"), "figures": figs, "fig_gone": doc.get("fig_gone") or []}
 
 
 def _keep_figures(old, d):
@@ -7722,7 +7854,7 @@ def handle_get(h, url):
         with open(os.path.join(cfg["BASE"], "manuscript.html"), "rb") as f:
             return h._send(200, f.read(), "text/html; charset=utf-8")
     if p == "/api/ms/list":
-        return h._send(200, {"items": list_ms()})
+        return h._send(200, {"items": list_ms(), "figfile": 1})   # figfile = 가진 그림 파일을 넣고 바꿀 수 있는 서버 (화면이 먼저 새것이 되므로)
     if p == "/api/ms/journals":
         return h._send(200, {"journals": archive_journals()})
     if p == "/api/ms":
@@ -7733,7 +7865,8 @@ def handle_get(h, url):
         fp = os.path.join(cfg["FIG_DIR"], "refs", name) if p.startswith("/fig/refs/") else os.path.join(cfg["FIG_DIR"], name)
         if not os.path.isfile(fp):
             return h._send(404, {"error": "no file"})
-        ctype = "image/svg+xml" if name.endswith(".svg") else ("application/vnd.openxmlformats-officedocument.presentationml.presentation" if name.endswith(".pptx") else "image/png")
+        ctype = {".svg": "image/svg+xml", ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pdf": "application/pdf", ".jpg": "image/jpeg",
+                 ".tif": "image/tiff", ".gif": "image/gif", ".bmp": "image/bmp", ".webp": "image/webp"}.get(os.path.splitext(name)[1].lower(), "image/png")
         with open(fp, "rb") as f:
             return h._send(200, f.read(), ctype)
     return h._send(404, {"error": "unknown"})
@@ -7933,6 +8066,8 @@ def handle_post(h, body):
             return h._send(200, fig_style_op(body))
         if p == "/api/ms/figure/plan":
             return h._send(200, fig_plan(body))
+        if p == "/api/ms/figure/file":   # 가진 그림 파일 넣기 · 바꾸기
+            return h._send(200, figure_file(body))
         if p == "/api/ms/figure/meta":
             return h._send(200, fig_meta(body))
         if p == "/api/ms/figure/pptx":   # 이미 만든 그림을 PowerPoint 도형 파일로 (저장은 화면이 한다)
